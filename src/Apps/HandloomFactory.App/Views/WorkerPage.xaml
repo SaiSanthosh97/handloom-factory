@@ -3,6 +3,7 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
              xmlns:s="clr-namespace:HandloomFactory.App.Resources.Strings"
              xmlns:vm="clr-namespace:HandloomFactory.App.ViewModels"
+             xmlns:factory="clr-namespace:HandloomFactory.Core.Factory;assembly=HandloomFactory.Core.Factory"
              x:Class="HandloomFactory.App.Views.WorkerPage"
              x:DataType="vm:WorkerViewModel"
              Title="{Binding Title}">
@@ -44,10 +45,20 @@
             <Label Text="{x:Static s:AppResources.Worker_Phone}" Style="{StaticResource SectionLabel}" />
             <Entry Text="{Binding Phone}" MaxLength="16" Keyboard="Telephone" />
 
-            <!-- New worker: first rate -->
+            <!-- New worker: a rate per loom (D22); empty = doesn't weave on that loom -->
             <VerticalStackLayout IsVisible="{Binding IsNew}" Spacing="8">
-                <Label Text="{x:Static s:AppResources.Worker_Rate}" Style="{StaticResource SectionLabel}" />
-                <Entry Text="{Binding RateText}" Keyboard="Numeric" MaxLength="9" Placeholder="500" />
+                <Label Text="{x:Static s:AppResources.Worker_LoomRates}" Style="{StaticResource SectionLabel}" />
+                <VerticalStackLayout BindableLayout.ItemsSource="{Binding NewRates}" Spacing="6">
+                    <BindableLayout.ItemTemplate>
+                        <DataTemplate x:DataType="vm:LoomRateInput">
+                            <Grid ColumnDefinitions="*,140" ColumnSpacing="12">
+                                <Label Grid.Column="0" Text="{Binding Loom.Name}" VerticalOptions="Center" FontFamily="OpenSansSemibold" />
+                                <Entry Grid.Column="1" Text="{Binding Text}" Keyboard="Numeric" MaxLength="9" Placeholder="500" />
+                            </Grid>
+                        </DataTemplate>
+                    </BindableLayout.ItemTemplate>
+                </VerticalStackLayout>
+                <Label Text="{x:Static s:AppResources.Worker_LoomRatesHint}" Style="{StaticResource Subtle}" FontSize="14" IsVisible="{Binding HasSeveralLooms}" />
                 <Label Text="{x:Static s:AppResources.Worker_RateFrom}" Style="{StaticResource SectionLabel}" />
                 <DatePicker Date="{Binding RateFrom}" Format="ddd d MMM yyyy" />
                 <Label Text="{x:Static s:AppResources.Worker_RateFromHint}" Style="{StaticResource Subtle}" FontSize="14" />
@@ -57,6 +68,9 @@
 
             <!-- Existing worker: rate history and change -->
             <VerticalStackLayout IsVisible="{Binding IsNew, Converter={StaticResource Not}}" Spacing="8">
+                <Label Text="{x:Static s:AppResources.Worker_Rate}" Style="{StaticResource SectionLabel}" />
+                <Label Text="{Binding RatesText}" FontFamily="OpenSansSemibold" />
+
                 <Label Text="{x:Static s:AppResources.Worker_RateHistory}" Style="{StaticResource SectionLabel}" />
                 <VerticalStackLayout BindableLayout.ItemsSource="{Binding RateHistory}" Spacing="2">
                     <BindableLayout.ItemTemplate>
@@ -78,6 +92,11 @@
                 <Border Style="{StaticResource Card}" Padding="16" Margin="0,8,0,0">
                     <VerticalStackLayout Spacing="8">
                         <Label Text="{x:Static s:AppResources.Worker_ChangeRate}" Style="{StaticResource Heading}" FontSize="20" />
+                        <VerticalStackLayout Spacing="4" IsVisible="{Binding HasSeveralLooms}">
+                            <Label Text="{x:Static s:AppResources.Worker_ChangeRateHint}" Style="{StaticResource Subtle}" FontSize="14" />
+                            <Label Text="{x:Static s:AppResources.Worker_RateLoom}" Style="{StaticResource Subtle}" />
+                            <Picker ItemsSource="{Binding Looms}" ItemDisplayBinding="{Binding Name, x:DataType=factory:Loom}" SelectedItem="{Binding RateLoom}" />
+                        </VerticalStackLayout>
                         <Label Text="{x:Static s:AppResources.Worker_NewRate}" Style="{StaticResource Subtle}" />
                         <Entry Text="{Binding NewRateText}" Keyboard="Numeric" MaxLength="9" />
                         <Label Text="{x:Static s:AppResources.Worker_NewRateFrom}" Style="{StaticResource Subtle}" />

@@ -39,6 +39,7 @@ public sealed class AccountService(WorkflowContext context)
         var admin = new Employee(Ids.New(), "A001", owner, null, Role.Admin, true, now, now);
         var changes = new ChangeSet { Factory = factory };
         changes.Employees.Add(admin);
+        changes.Looms.Add(Loom.Default(now)); // more looms can be added in Settings (D22)
         changes.Credentials.Add(new Credential(admin.Id, Pins.Hash(pin), 0, null));
         changes.Audit.Add(new AuditEntry(Ids.New(), now, admin.Id, AuditActions.FactorySetUp, "Factory", factory.Id, null, name));
         await context.Store.CommitAsync(changes, cancellationToken);
@@ -192,7 +193,8 @@ public sealed class AccountService(WorkflowContext context)
 
     /// <summary>
     /// Owner: "I also weave sarees" (0.6.0). When on, the owner appears in the Workers list, day entry, reports and
-    /// payments like any worker. The first time, a rate per saree is needed (from <paramref name="rateFrom"/>).
+    /// payments like any worker. The first time, a rate per saree is needed (from <paramref name="rateFrom"/>), for the
+    /// first active loom; rates for other looms are set on the owner's Worker page like for anyone (D22).
     /// Turning it off keeps the history; it only stops new days.
     /// </summary>
     public async Task<Result> SetOwnerWeavesAsync(bool weaves, Money? rate = null, DateOnly? rateFrom = null, CancellationToken cancellationToken = default)
@@ -213,8 +215,9 @@ public sealed class AccountService(WorkflowContext context)
             }
 
             var from = rateFrom ?? (await context.TimeAsync(cancellationToken)).Today;
-            changes.Rates.Add(new RateChange(RateChange.IdFor(owner.Id, from), owner.Id, newRate, from, context.Now));
-            changes.Audit.Add(context.Audit(AuditActions.RateChanged, "Employee", owner.Id, null, new { Rate = newRate.ToString(), From = from }));
+            var loom = (await context.LoomsAsync(cancellationToken)).First(l => l.IsActive);
+            changes.Rates.Add(new RateChange(RateChange.IdFor(owner.Id, loom.Id, from), owner.Id, newRate, from, context.Now, loom.Id));
+            changes.Audit.Add(context.Audit(AuditActions.RateChanged, "Employee", owner.Id, null, new { Loom = loom.Name, Rate = newRate.ToString(), From = from }));
         }
         else if (weaves && !hasRate)
         {

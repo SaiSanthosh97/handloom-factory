@@ -195,7 +195,7 @@ public class EmployeeTests
         var list = (await phone.Employees.ListAsync()).Value!;
         Assert.Equal(["Ramesh K", "Suma"], list.Select(i => i.Employee.FullName)); // active first, owner not listed
         Assert.False(list[1].Employee.IsActive);
-        Assert.Equal(Money.FromRupees(500), list[0].CurrentRate);
+        Assert.Equal(Money.FromRupees(500), list[0].Rates.CurrentRate());
 
         Assert.True((await phone.Employees.SetActiveAsync(suma.Id, true)).Ok);
         var actions = (await phone.Store.GetAuditAsync(50)).Select(a => a.Action).ToList();
@@ -225,7 +225,7 @@ public class EmployeeTests
 
         var detail = (await phone.Employees.GetAsync(ramesh.Id)).Value!;
         Assert.Equal([Money.FromRupees(600), Money.FromRupees(500)], detail.RateHistory.Select(r => r.Rate)); // newest first
-        Assert.Equal(Money.FromRupees(600), detail.Summary.CurrentRate);
+        Assert.Equal(Money.FromRupees(600), detail.Summary.CurrentRates.CurrentRate());
         Assert.Equal(Money.FromRupees((2 * 500) + 600), detail.Summary.ThisWeek.Earnings);
         Assert.Equal(1, detail.Summary.TodaySarees);
     }
@@ -327,7 +327,7 @@ public class ProductionTests
         phone.Session.SignIn(ramesh);
 
         var own = await phone.Production.SaveOwnTodayAsync(3);
-        Assert.Equal(EnteredBy.Employee, own.Value!.EnteredBy);
+        Assert.Equal(EnteredBy.Employee, Assert.Single(own.Value!).EnteredBy);
         Assert.True((await phone.Production.SaveOwnTodayAsync(4)).Ok); // can edit the same day
 
         // Admin corrects to 2: the worker can no longer change today's value (D10).

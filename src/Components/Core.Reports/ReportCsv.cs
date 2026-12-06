@@ -25,9 +25,11 @@ public static class ReportCsv
         string Total = "Total",
         string Varies = "varies",
         string Paid = "Paid",
-        string Pending = "To pay");
+        string Pending = "To pay",
+        string LoomSarees = "{0} sarees");
 
     /// <param name="payments">For a weekly report: each worker's payment line (by employee id), or null.</param>
+    /// <remarks>When more than one loom was used in the period, there is a "sarees" column per loom before the total (D22).</remarks>
     public static byte[] Write(string title, PeriodReport report, IReadOnlyDictionary<string, WeekPayment>? payments = null, Headings? headings = null)
     {
         var h = headings ?? new Headings();
@@ -38,6 +40,8 @@ public static class ReportCsv
 
         var header = new List<string> { h.Code, h.Name };
         header.AddRange(report.Days.Select(d => d.ToString("ddd dd-MM", CultureInfo.InvariantCulture)));
+        var looms = report.Looms.Count > 1 ? report.Looms : [];
+        header.AddRange(looms.Select(l => string.Format(CultureInfo.InvariantCulture, h.LoomSarees, l.Name)));
         header.AddRange([h.Sarees, h.Rate, h.Earnings]);
         if (payments is not null)
         {
@@ -49,6 +53,7 @@ public static class ReportCsv
         {
             var cells = new List<string> { row.Code, row.Name };
             cells.AddRange(row.DailyCounts.Select(c => c?.ToString(CultureInfo.InvariantCulture) ?? ""));
+            cells.AddRange(looms.Select(l => row.Looms.FirstOrDefault(t => t.Loom.Id == l.Id)?.Sarees.ToString(CultureInfo.InvariantCulture) ?? ""));
             cells.Add(row.Sarees.ToString(CultureInfo.InvariantCulture));
             cells.Add(row.RateVaries ? h.Varies : row.Rate is { } r ? Number(r) : "");
             cells.Add(Number(row.Earnings));
@@ -65,6 +70,7 @@ public static class ReportCsv
 
         var totals = new List<string> { "", h.Total };
         totals.AddRange(report.Days.Select((_, i) => report.Rows.Sum(r => r.DailyCounts[i] ?? 0).ToString(CultureInfo.InvariantCulture)));
+        totals.AddRange(looms.Select(l => report.Rows.Sum(r => r.Looms.FirstOrDefault(t => t.Loom.Id == l.Id)?.Sarees ?? 0).ToString(CultureInfo.InvariantCulture)));
         totals.AddRange([report.TotalSarees.ToString(CultureInfo.InvariantCulture), "", Number(report.TotalEarnings)]);
         Line(sb, [.. totals]);
 

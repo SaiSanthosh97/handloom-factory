@@ -103,7 +103,7 @@ public sealed class SqliteSyncStore(FactoryDatabase db) : ISyncStore
     public Task WipeAsync(CancellationToken cancellationToken = default) =>
         db.InTransactionAsync((c, t) =>
         {
-            foreach (var table in new[] { "outbox", "sync_channel", "credential", "payment", "production_entry", "rate_change", "audit_log", "employee", "factory" })
+            foreach (var table in new[] { "outbox", "sync_channel", "credential", "payment", "production_entry", "rate_change", "loom", "audit_log", "employee", "factory" })
             {
                 c.Run($"DELETE FROM {table};", t);
             }

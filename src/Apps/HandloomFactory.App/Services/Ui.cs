@@ -18,6 +18,13 @@ public sealed class Dialogs
     public Task<string?> PromptAsync(string title, string message, Keyboard? keyboard = null, int maxLength = 50, string initialValue = "") =>
         Page.DisplayPromptAsync(title, message, AppResources.Common_OK, AppResources.Common_Cancel, maxLength: maxLength, keyboard: keyboard ?? Keyboard.Default, initialValue: initialValue);
 
+    /// <returns>The chosen option, or null when cancelled.</returns>
+    public async Task<string?> ChooseAsync(string title, params string[] options)
+    {
+        var choice = await Page.DisplayActionSheetAsync(title, AppResources.Common_Cancel, null, options);
+        return choice is null || choice == AppResources.Common_Cancel ? null : choice;
+    }
+
     public Task ErrorAsync(Error? error) => AlertAsync(AppResources.Common_Check, ErrorText.For(error));
 
     /// <summary>A short message at the bottom of the screen (Android toast).</summary>
@@ -73,11 +80,14 @@ public static class ErrorText
             ErrorCode.InviteExpired => AppResources.Error_InviteExpired,
             ErrorCode.NoInternet => AppResources.Error_NoInternet,
             ErrorCode.TodaySetByOwner => AppResources.Error_TodaySetByOwner,
+            ErrorCode.LoomNameTaken => AppResources.Error_LoomNameTaken,
+            ErrorCode.LastActiveLoom => AppResources.Error_LastActiveLoom,
+            ErrorCode.NoLoomRate => AppResources.Error_NoLoomRate,
             _ => AppResources.Common_Error,
         };
 
-        // Day-entry errors name the worker in Detail.
-        return error?.Detail is { Length: > 0 } who && error.Code is ErrorCode.CountOutOfRange or ErrorCode.NoRateOnDate or ErrorCode.FutureDate or ErrorCode.AlreadyPaid or ErrorCode.NothingToPay
+        // Day-entry errors name the worker (owner) or the loom (worker's phone) in Detail.
+        return error?.Detail is { Length: > 0 } who && error.Code is ErrorCode.RateInvalid or ErrorCode.CountOutOfRange or ErrorCode.NoRateOnDate or ErrorCode.FutureDate or ErrorCode.AlreadyPaid or ErrorCode.NothingToPay or ErrorCode.TodaySetByOwner
             ? string.Format(CultureInfo.CurrentCulture, AppResources.Error_ForWorker, who, text)
             : text;
     }
@@ -105,6 +115,9 @@ public static class Show
     public static string Sarees(int count) => count == 1 ? AppResources.Common_OneSaree : string.Format(C, AppResources.Common_Sarees, count);
 
     public static string PerSaree(Money rate) => string.Format(C, AppResources.Common_PerSaree, rate);
+
+    /// <summary>"Loom 2: ₹700 per saree".</summary>
+    public static string LoomRate(string loom, Money rate) => string.Format(C, AppResources.Loom_RateItem, loom, rate);
 
     public static string Format(string template, params object?[] args) => string.Format(C, template, args);
 }

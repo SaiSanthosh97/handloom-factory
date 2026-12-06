@@ -6,8 +6,10 @@ namespace HandloomFactory.App.Services;
 
 /// <summary>
 /// When sync runs (TD-03): right after a change is saved (a few seconds later, so quick edits go together), when the
-/// app opens or comes back, every minute while it is open, and about every 15 minutes in the background (Android
-/// JobScheduler, also when the app is closed). Nothing runs before this phone is linked to anyone.
+/// app opens or comes back, every minute while it is open, about every 15 minutes in the background (Android
+/// JobScheduler, also when the app is closed), and when someone taps Refresh (0.7.0). Nothing runs before this phone
+/// is linked to anyone. Screens listen to <see cref="Synced"/> and reload when something arrived, so new numbers show
+/// without leaving the screen (TD-07).
 /// </summary>
 public sealed class SyncScheduler
 {
@@ -95,6 +97,24 @@ public sealed class SyncScheduler
             }
         });
         return report;
+    }
+
+    /// <summary>
+    /// The Refresh button: fetch from the other phones now and say what happened. The caller reloads its screen
+    /// afterwards (also when offline: it then shows what is already on this phone).
+    /// </summary>
+    public async Task RefreshAsync()
+    {
+        if (Connectivity.Current.NetworkAccess != NetworkAccess.Internet)
+        {
+            Dialogs.Toast(AppResources.Refresh_Offline);
+            return;
+        }
+
+        var report = await RunAsync();
+        Dialogs.Toast(report.Error is not null ? AppResources.Refresh_Offline
+            : report.Received > 0 ? string.Format(System.Globalization.CultureInfo.CurrentCulture, AppResources.Refresh_Received, report.Received)
+            : AppResources.Refresh_UpToDate);
     }
 
     private void OnTick(object? sender, EventArgs e) => SyncSoon(TimeSpan.Zero);

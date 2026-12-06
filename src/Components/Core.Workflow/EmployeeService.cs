@@ -4,11 +4,14 @@ using HandloomFactory.Core.Reports;
 
 namespace HandloomFactory.Core.Workflow;
 
-public sealed record EmployeeListItem(Employee Employee, Money? CurrentRate);
+/// <param name="Rates">The current rate on each loom the worker has a rate for, in loom order.</param>
+public sealed record EmployeeListItem(Employee Employee, IReadOnlyList<LoomRate> Rates);
 
-public sealed record EmployeeDetail(Employee Employee, IReadOnlyList<RateChange> RateHistory, EmployeeSummary Summary);
+/// <param name="RateHistory">Every rate change, all looms, newest first.</param>
+/// <param name="Looms">All looms of the factory (for names and the "change rate" choice).</param>
+public sealed record EmployeeDetail(Employee Employee, IReadOnlyList<RateChange> RateHistory, EmployeeSummary Summary, IReadOnlyList<Loom> Looms);
 
-/// <summary>Managing workers (admin only): add, edit, rates with history, disable/enable.</summary>
+/// <summary>Managing workers (admin only): add, edit, rates per loom with history, disable/enable.</summary>
 public sealed class EmployeeService(WorkflowContext context)
 {
     /// <summary>Active workers first, then disabled ones; each alphabetical.</summary>
@@ -20,12 +23,13 @@ public sealed class EmployeeService(WorkflowContext context)
         }
 
         var today = (await context.TimeAsync(cancellationToken)).Today;
+        var looms = (await context.LoomsAsync(cancellationToken)).Where(l => l.IsActive).ToList();
         var rates = new RateBook(await context.Store.GetRateChangesAsync(cancellationToken));
         IReadOnlyList<EmployeeListItem> list = (await context.Store.GetEmployeesAsync(cancellationToken))
             .Where(e => e.IsWorker)
             .OrderByDescending(e => e.IsActive)
             .ThenBy(e => e.FullName, StringComparer.CurrentCultureIgnoreCase)
-            .Select(e => new EmployeeListItem(e, rates.CurrentRate(e.Id, today)))
+            .Select(e => new EmployeeListItem(e, looms.Select(l => rates.CurrentRate(e.Id, l.Id, today) is { } r ? new LoomRate(l, r) : null).OfType<LoomRate>().ToList()))
             .ToList();
         return Result.Success(list);
     }
@@ -43,13 +47,16 @@ public sealed class EmployeeService(WorkflowContext context)
         }
 
         var today = (await context.TimeAsync(cancellationToken)).Today;
+        var looms = await context.LoomsAsync(cancellationToken);
         var rates = new RateBook(await context.Store.GetRateChangesAsync(cancellationToken));
         var entries = await context.Store.GetEntriesAsync(Span(today), employeeId, cancellationToken);
-        return Result.Success(new EmployeeDetail(employee, rates.History(employeeId).Reverse().ToList(), ReportBuilder.ForEmployee(employeeId, today, rates, entries)));
+        var history = rates.History(employeeId).OrderByDescending(c => c.EffectiveFrom).ThenBy(c => looms.FirstOrDefault(l => l.Id == c.LoomId)?.Order ?? int.MaxValue).ToList();
+        return Result.Success(new EmployeeDetail(employee, history, ReportBuilder.ForEmployee(employeeId, today, looms, rates, entries), looms));
     }
 
-    /// <param name="rateFrom">The first day the rate applies (entries before it can't be saved).</param>
-    public async Task<Result<Employee>> CreateAsync(string fullName, string? phoneNumber, Money rate, DateOnly rateFrom, CancellationToken cancellationToken = default)
+    /// <param name="rates">The rate per saree on each loom the worker weaves on (loom id → rate); at least one.</param>
+    /// <param name="rateFrom">The first day the rates apply (entries before it can't be saved).</param>
+    public async Task<Result<Employee>> CreateAsync(string fullName, string? phoneNumber, IReadOnlyDictionary<string, Money> rates, DateOnly rateFrom, CancellationToken cancellationToken = default)
     {
         if (!context.Session.IsAdmin)
         {
@@ -61,21 +68,35 @@ public sealed class EmployeeService(WorkflowContext context)
             return Result.Fail<Employee>(error);
         }
 
-        if (rate.Paise <= 0)
+        if (rates.Count == 0)
+        {
+            return Result.Fail<Employee>(ErrorCode.NoLoomRate);
+        }
+
+        if (rates.Values.Any(r => r.Paise <= 0))
         {
             return Result.Fail<Employee>(ErrorCode.RateInvalid);
+        }
+
+        var looms = (await context.LoomsAsync(cancellationToken)).Where(l => l.IsActive).ToDictionary(l => l.Id);
+        if (rates.Keys.Any(id => !looms.ContainsKey(id)))
+        {
+            return Result.Fail<Employee>(ErrorCode.NotFound);
         }
 
         var now = context.Now;
         var existing = await context.Store.GetEmployeesAsync(cancellationToken);
         var employee = new Employee(Ids.New(), Employee.NextCode(existing.Select(e => e.Code)), name, phone, Role.Employee, true, now, now);
-        var rateChange = new RateChange(RateChange.IdFor(employee.Id, rateFrom), employee.Id, rate, rateFrom, now);
 
         var changes = new ChangeSet();
         changes.Employees.Add(employee);
-        changes.Rates.Add(rateChange);
         changes.Audit.Add(context.Audit(AuditActions.EmployeeCreated, "Employee", employee.Id, null, new { employee.Code, employee.FullName, employee.PhoneNumber }));
-        changes.Audit.Add(context.Audit(AuditActions.RateChanged, "Employee", employee.Id, null, new { Rate = rate.ToString(), From = rateFrom }));
+        foreach (var (loomId, rate) in rates)
+        {
+            changes.Rates.Add(new RateChange(RateChange.IdFor(employee.Id, loomId, rateFrom), employee.Id, rate, rateFrom, now, loomId));
+            changes.Audit.Add(context.Audit(AuditActions.RateChanged, "Employee", employee.Id, null, new { Loom = looms[loomId].Name, Rate = rate.ToString(), From = rateFrom }));
+        }
+
         await context.Store.CommitAsync(changes, cancellationToken);
         return Result.Success(employee);
     }
@@ -116,8 +137,11 @@ public sealed class EmployeeService(WorkflowContext context)
         return Result.Success(updated);
     }
 
-    /// <summary>Sets a new rate from a date on. A second change on the same date replaces the first.</summary>
-    public async Task<Result> ChangeRateAsync(string employeeId, Money rate, DateOnly effectiveFrom, CancellationToken cancellationToken = default)
+    /// <summary>
+    /// Sets a new rate for one loom from a date on; also how a worker starts on another loom. A second change for the
+    /// same loom on the same date replaces the first.
+    /// </summary>
+    public async Task<Result> ChangeRateAsync(string employeeId, string loomId, Money rate, DateOnly effectiveFrom, CancellationToken cancellationToken = default)
     {
         if (!context.Session.IsAdmin)
         {
@@ -134,11 +158,16 @@ public sealed class EmployeeService(WorkflowContext context)
             return Result.Fail(ErrorCode.RateInvalid);
         }
 
+        if ((await context.LoomsAsync(cancellationToken)).FirstOrDefault(l => l.Id == loomId && l.IsActive) is not { } loom)
+        {
+            return Result.Fail(ErrorCode.NotFound);
+        }
+
         var rates = new RateBook(await context.Store.GetRateChangesAsync(cancellationToken));
-        var before = rates.RateOn(employeeId, effectiveFrom);
+        var before = rates.RateOn(employeeId, loomId, effectiveFrom);
         var changes = new ChangeSet();
-        changes.Rates.Add(new RateChange(RateChange.IdFor(employeeId, effectiveFrom), employeeId, rate, effectiveFrom, context.Now));
-        changes.Audit.Add(context.Audit(AuditActions.RateChanged, "Employee", employeeId, before is { } b ? new { Rate = b.ToString() } : null, new { Rate = rate.ToString(), From = effectiveFrom }));
+        changes.Rates.Add(new RateChange(RateChange.IdFor(employeeId, loomId, effectiveFrom), employeeId, rate, effectiveFrom, context.Now, loomId));
+        changes.Audit.Add(context.Audit(AuditActions.RateChanged, "Employee", employeeId, before is { } b ? new { Loom = loom.Name, Rate = b.ToString() } : null, new { Loom = loom.Name, Rate = rate.ToString(), From = effectiveFrom }));
         await context.Store.CommitAsync(changes, cancellationToken);
         return Result.Success();
     }

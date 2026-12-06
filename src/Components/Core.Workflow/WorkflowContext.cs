@@ -26,6 +26,21 @@ public sealed class WorkflowContext(IFactoryStore store, IClock clock, UserSessi
     public async Task<FactoryTime> TimeAsync(CancellationToken cancellationToken = default) =>
         new(Clock, FactoryTime.FindZone((await FactoryAsync(cancellationToken))?.TimeZoneId));
 
+    /// <summary>
+    /// All looms (active and disabled) in their order. Always includes the first loom once a factory exists: a worker's
+    /// phone linked to an owner on an older version never receives loom records, but its rates are all "Loom 1".
+    /// </summary>
+    public async Task<IReadOnlyList<Loom>> LoomsAsync(CancellationToken cancellationToken = default)
+    {
+        var looms = await Store.GetLoomsAsync(cancellationToken);
+        if (looms.Any(l => l.Id == Loom.DefaultId) || await FactoryAsync(cancellationToken) is not { } factory)
+        {
+            return looms;
+        }
+
+        return [Loom.Default(factory.CreatedAt), .. looms];
+    }
+
     /// <summary>Forget the cached factory (after setup or import).</summary>
     public void Reset() => _factory = null;
 

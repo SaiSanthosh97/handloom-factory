@@ -12,10 +12,10 @@ public class WageTests
 
     private static Employee Worker(string id, string name, bool active = true) => new(id, "E" + id, name, null, Role.Employee, active, T0, T0);
 
-    private static RateChange Rate(string employee, long rupees, DateOnly from) => new(RateChange.IdFor(employee, from), employee, Money.FromRupees(rupees), from, T0);
+    private static RateChange Rate(string employee, long rupees, DateOnly from) => new(RateChange.IdFor(employee, Loom.DefaultId, from), employee, Money.FromRupees(rupees), from, T0);
 
     private static ProductionEntry Entry(string employee, DateOnly day, int count) =>
-        new(ProductionEntry.IdFor(employee, day), employee, day, count, EnteredBy.Employee, T0, T0);
+        new(ProductionEntry.IdFor(employee, Loom.DefaultId, day), employee, day, count, EnteredBy.Employee, T0, T0);
 
     [Fact]
     public void Ramesh_example_ten_sarees_at_500_is_5000()
@@ -41,8 +41,8 @@ public class WageTests
         Assert.Equal(Money.FromRupees((3 * 500) + (2 * 550)), week.Earnings);
         Assert.True(week.RateVaries);
         Assert.Null(week.SingleRate);
-        Assert.Equal(Money.FromRupees(500), rates.RateOn("r", D(11, 24)));
-        Assert.Null(rates.RateOn("r", D(10, 31)));
+        Assert.Equal(Money.FromRupees(500), rates.RateOn("r", Loom.DefaultId, D(11, 24)));
+        Assert.Null(rates.RateOn("r", Loom.DefaultId, D(10, 31)));
     }
 
     [Fact]
@@ -105,7 +105,7 @@ public class WageTests
         var rates = new RateBook([Rate("a", 500, D(11, 1)), Rate("b", 400, D(11, 1))]);
         var entries = new[] { Entry("a", D(11, 23), 3), Entry("a", D(11, 24), 2) };
 
-        var report = ReportBuilder.Period(Periods.PayWeek(D(11, 23)), employees, rates, entries);
+        var report = ReportBuilder.Period(Periods.PayWeek(D(11, 23)), employees, [Loom.Default(T0)], rates, entries);
 
         Assert.Equal(7, report.Days.Count);
         Assert.Equal(["Ramesh", "Suma"], report.Rows.Select(r => r.Name)); // disabled without entries is hidden

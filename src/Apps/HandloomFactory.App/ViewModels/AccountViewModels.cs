@@ -313,9 +313,82 @@ public sealed partial class LoginViewModel(AccountService accounts, Dialogs dial
     }
 }
 
-/// <summary>Settings: factory, version and updates, change PIN, log out.</summary>
-public sealed partial class SettingsViewModel(AppHost host, AccountService accounts, UpdateService updates, Dialogs dialogs, WorkflowContext context, DataService data) : ObservableObject
+/// <summary>A loom in Settings: its name, or "Loom 3 (not in use)".</summary>
+public sealed record LoomItem(Core.Factory.Loom Loom)
 {
+    public string Text => Loom.IsActive ? Loom.Name : $"{Loom.Name} ({AppResources.Loom_Disabled})";
+}
+
+/// <summary>Settings: factory, looms, version and updates, change PIN, log out.</summary>
+public sealed partial class SettingsViewModel(AppHost host, AccountService accounts, UpdateService updates, Dialogs dialogs, WorkflowContext context, DataService data, LoomService looms) : ObservableObject
+{
+    /// <summary>Owner: the factory's looms (D22).</summary>
+    public System.Collections.ObjectModel.ObservableCollection<LoomItem> Looms { get; } = [];
+
+    [RelayCommand]
+    private async Task AddLoomAsync()
+    {
+        var name = await dialogs.PromptAsync(AppResources.Loom_Add, AppResources.Loom_Name, Keyboard.Text, Core.Factory.Loom.MaxNameLength, await looms.SuggestNameAsync());
+        if (name is null)
+        {
+            return;
+        }
+
+        var result = await looms.AddAsync(name);
+        if (!result.Ok)
+        {
+            await dialogs.ErrorAsync(result.Error);
+            return;
+        }
+
+        Dialogs.Toast(AppResources.Loom_Added);
+        await LoadLoomsAsync();
+    }
+
+    /// <summary>Tap a loom: rename it, stop using it (history is kept) or use it again.</summary>
+    [RelayCommand]
+    private async Task OpenLoomAsync(LoomItem item)
+    {
+        var loom = item.Loom;
+        var toggle = loom.IsActive ? AppResources.Loom_Disable : AppResources.Loom_Enable;
+        var choice = await dialogs.ChooseAsync(loom.Name, AppResources.Loom_Rename, toggle);
+        Core.Common.Result result;
+        if (choice == AppResources.Loom_Rename)
+        {
+            var name = await dialogs.PromptAsync(AppResources.Loom_Rename, AppResources.Loom_Name, Keyboard.Text, Core.Factory.Loom.MaxNameLength, loom.Name);
+            if (name is null)
+            {
+                return;
+            }
+
+            result = await looms.RenameAsync(loom.Id, name);
+        }
+        else if (choice == toggle)
+        {
+            result = await looms.SetActiveAsync(loom.Id, !loom.IsActive);
+        }
+        else
+        {
+            return;
+        }
+
+        if (!result.Ok)
+        {
+            await dialogs.ErrorAsync(result.Error);
+        }
+
+        await LoadLoomsAsync();
+    }
+
+    private async Task LoadLoomsAsync()
+    {
+        Looms.Clear();
+        foreach (var loom in IsOwner ? (await looms.ListAsync()).Value ?? [] : [])
+        {
+            Looms.Add(new LoomItem(loom));
+        }
+    }
+
     private static string AppVersion => UpdateService.CurrentVersion.ToString(3);
 
     [ObservableProperty]
@@ -594,6 +667,7 @@ public sealed partial class SettingsViewModel(AppHost host, AccountService accou
         _loadingNotify = false;
         FactoryText = factory is null ? "" : IsOwner ? $"{factory.Name} · {factory.OwnerName}" : factory.Name;
         UserText = Show.Format(AppResources.Settings_LoggedInAs, host.Session.User?.FullName ?? "");
+        await LoadLoomsAsync();
     }
 
     [RelayCommand]

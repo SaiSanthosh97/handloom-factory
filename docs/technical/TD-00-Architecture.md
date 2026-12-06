@@ -54,8 +54,9 @@ Rules: dependencies point inward (the app → workflow → domain). The domain h
 |---|---|---|
 | `Factory` | Id, Name, OwnerName, TimeZone, MaxSareesPerDay (50), CreatedAt | One per owner phone |
 | `Employee` | Id, Code (`E001`…), FullName, Phone?, Role, IsActive, CreatedAt | The owner is also an `Employee` with Role = Admin (for login) |
-| `RateChange` | Id, EmployeeId, RatePaise, EffectiveFrom, CreatedAt | Rate on day D = the latest change with EffectiveFrom ≤ D |
-| `ProductionEntry` | **Id = hash(EmployeeId, EntryDate)**, EmployeeId, EntryDate, SareeCount, EnteredBy (Employee/Admin), CreatedAt, UpdatedAt, Version (HLC) | The deterministic id means both phones upsert the same record |
+| `Loom` (0.7.0) | Id, Name, IsActive, Order | The factory's looms; never deleted (TD-07) |
+| `RateChange` | Id, EmployeeId, **LoomId**, RatePaise, EffectiveFrom, CreatedAt | Rate on day D for a loom = the latest change for that employee and loom with EffectiveFrom ≤ D |
+| `ProductionEntry` | **Id = hash(EmployeeId, LoomId, EntryDate)** (Loom 1 keeps the old hash(EmployeeId, EntryDate)), EmployeeId, LoomId, EntryDate, SareeCount, EnteredBy (Employee/Admin), CreatedAt, UpdatedAt, Version (HLC) | The deterministic id means both phones upsert the same record |
 | `Payment` | Id = hash(EmployeeId, WeekStart), EmployeeId, StartDate (Sun), EndDate (Sat), Status, FrozenSarees, FrozenEarningsPaise, AdjustmentPaise, TotalPaise, PaidDate? | Rows exist only for weeks that have been marked Paid. Pending weeks are computed on the fly |
 | `AuditEntry` | Id, At, ActorEmployeeId, Action, TargetType, TargetId, OldJson, NewJson, Source (Local/Sync) | Append-only; stored on the owner phone |
 
@@ -66,8 +67,9 @@ employee(id PK, code UNIQUE, full_name, phone, role, is_active, pin_hash, pin_sa
          failed_pins, locked_until, created_at, version)
 rate_change(id PK, employee_id FK, rate_paise, effective_from, created_at, version)
      INDEX(employee_id, effective_from)
-production_entry(id PK, employee_id FK, entry_date, saree_count, entered_by, created_at, updated_at, version)
-     UNIQUE(employee_id, entry_date)
+production_entry(id PK, employee_id FK, loom_id, entry_date, saree_count, entered_by, created_at, updated_at, version)
+     UNIQUE(employee_id, loom_id, entry_date)                 -- 0.7.0; rate_change also has loom_id
+loom(id PK, name, is_active, sort_order, created_at, updated_at)
 payment(id PK, employee_id FK, start_date, end_date, status, frozen_sarees, frozen_earnings_paise,
         adjustment_paise, total_paise, paid_date, version)  UNIQUE(employee_id, start_date)
 audit_log(id PK, at, actor_id, action, target_type, target_id, old_json, new_json, source)
@@ -93,8 +95,8 @@ Sunday work therefore belongs to the Saturday payment that follows it, which is 
 
 ### 3.2 Earnings
 ```
-earnings(employee, range) = Σ over entries e in range:  e.SareeCount × rateOn(employee, e.EntryDate)
-rateOn(employee, d)       = rate of the RateChange with the greatest EffectiveFrom ≤ d
+earnings(employee, range) = Σ over entries e in range:  e.SareeCount × rateOn(employee, e.LoomId, e.EntryDate)
+rateOn(employee, loom, d) = rate of the employee's RateChange for that loom with the greatest EffectiveFrom ≤ d
 ```
 - An entry dated before the employee's first rate change is an error that validation prevents. The first rate is required when an employee is created, effective from that date.
 - The "Rate" column in a report shows the single rate, or "varies" when the rate changed inside the period.
@@ -204,7 +206,7 @@ Each use case is a class with one `ExecuteAsync`. It takes a request record and 
 ## 8. Background work and logging
 | Job | When | Phone |
 |---|---|---|
-| Sync cycle | ~15 min (JobScheduler, network required) | both |
+| Sync cycle | ~15 min (JobScheduler, network required); every minute while the app is open; on Refresh | both |
 | Weekly "payments ready" notice | Saturday ≥ 18:00, once per week | owner |
 | Cleanup | daily: log files > 7 days, delivered outbox rows, expired invites | both |
 
@@ -220,7 +222,7 @@ Logging goes to a structured JSON-lines rolling file (7 days) through `Microsoft
 | Decision | Why | Alternatives rejected |
 |---|---|---|
 | ntfy relay, owner phone as hub (D1, D5) | No server or cost. Privacy between workers comes from separate channels. | Own API + PostgreSQL (needs hosting); Firebase (Google account and lock-in); one shared topic (every phone receives everyone's wages) |
-| Deterministic entry id (employee + date) | "One entry per employee per day" holds across phones without coordination | Random ids + a merge step |
+| Deterministic entry id (employee + loom + date; Loom 1 = employee + date) | "One entry per employee, loom and day" holds across phones without coordination; old data keeps its ids | Random ids + a merge step |
 | Admin edits always win (D10) | Corrections must stick even if a worker edits later | Pure last-writer-wins |
 | Freeze paid weeks + computed adjustment (D11) | Paid money never changes silently; the formula self-corrects | Editing the paid amount; forbidding corrections |
 | Money in paise (`long`) | Exact arithmetic | `decimal` rupees (fine, but paise matches storage) or `double` (rounding errors) |

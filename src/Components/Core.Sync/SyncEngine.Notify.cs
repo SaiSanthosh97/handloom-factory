@@ -113,7 +113,10 @@ public sealed partial class SyncEngine
         }
     }
 
-    /// <summary>Worker's phone, after today's entry reached the relay: tell the owner's ntfy app (if turned on).</summary>
+    /// <summary>
+    /// Worker's phone, after today's entry reached the relay: tell the owner's ntfy app (if turned on), with the day's
+    /// total over all looms.
+    /// </summary>
     private async Task NotifySubmittedAsync(IRelay relay, Channel channel, IEnumerable<SyncRecord> sent, CancellationToken cancellationToken)
     {
         if (await NotifyTopicAsync(cancellationToken) is not { } topic)
@@ -129,9 +132,10 @@ public sealed partial class SyncEngine
             return;
         }
 
+        var total = (await data.GetEntriesAsync(new DateRange(entry.Date, entry.Date), worker.Id, cancellationToken)).Sum(e => e.SareeCount);
         try
         {
-            await relay.NotifyAsync(topic, factory?.Name ?? "Handloom Factory", SubmittedText(worker.FullName, entry.SareeCount), cancellationToken);
+            await relay.NotifyAsync(topic, factory?.Name ?? "Handloom Factory", SubmittedText(worker.FullName, total), cancellationToken);
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
         {

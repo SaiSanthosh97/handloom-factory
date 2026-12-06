@@ -6,6 +6,9 @@
              x:Class="HandloomFactory.App.Views.ReportPage"
              x:DataType="vm:ReportViewModel"
              Title="{x:Static s:AppResources.Tab_Reports}">
+    <ContentPage.ToolbarItems>
+        <ToolbarItem Text="{x:Static s:AppResources.Refresh}" Command="{Binding RefreshCommand}" />
+    </ContentPage.ToolbarItems>
     <Grid RowDefinitions="Auto,*,Auto">
         <VerticalStackLayout Grid.Row="0" Padding="16,8,16,4" Spacing="4">
             <!-- Week | Month | Year -->
@@ -68,6 +71,8 @@
                                         <Label Grid.Column="0" Text="{Binding Sarees}" />
                                         <Label Grid.Column="1" Text="{Binding Rate}" Style="{StaticResource Subtle}" />
                                     </Grid>
+                                    <!-- Sarees per loom (several looms only) -->
+                                    <Label Text="{Binding Looms}" Style="{StaticResource Subtle}" FontSize="14" IsVisible="{Binding HasLooms}" />
                                     <!-- Sun … Sat (week view only) -->
                                     <FlexLayout Direction="Row" JustifyContent="SpaceBetween" BindableLayout.ItemsSource="{Binding Days}" IsVisible="{Binding HasDays}">
                                         <BindableLayout.ItemTemplate>

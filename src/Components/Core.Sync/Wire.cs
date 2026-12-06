@@ -57,6 +57,9 @@ public static class RecordTypes
     public const string Factory = "factory";
     public const string Employee = "employee";
     public const string Rate = "rate";
+
+    /// <summary>A loom (0.7.0). Phones on older versions ignore it.</summary>
+    public const string Loom = "loom";
     public const string Entry = "entry";
     public const string EntryDeleted = "entry-deleted";
     public const string Payment = "payment";

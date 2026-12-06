@@ -188,11 +188,14 @@ public sealed partial class SyncEngine
                 case RecordTypes.Employee when Read<Employee>(record) is { } e && e.Id == self:
                     changes.Employees.Add(e);
                     break;
+                case RecordTypes.Loom when Read<Loom>(record) is { } l:
+                    changes.Looms.Add(l);
+                    break;
                 case RecordTypes.Rate when Read<RateChange>(record) is { } r && r.EmployeeId == self:
                     changes.Rates.Add(r);
                     break;
                 case RecordTypes.Entry when Read<ProductionEntry>(record) is { } e && e.EmployeeId == self:
-                    var local = (await data.GetEntriesAsync(new DateRange(e.Date, e.Date), self, cancellationToken)).FirstOrDefault();
+                    var local = (await data.GetEntriesAsync(new DateRange(e.Date, e.Date), self, cancellationToken)).FirstOrDefault(x => x.Id == e.Id);
                     if (e.EnteredBy == EnteredBy.Admin || local is null || e.UpdatedAt >= local.UpdatedAt)
                     {
                         changes.Entries.Add(e);

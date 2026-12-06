@@ -158,7 +158,7 @@ public class EntrySyncTests
         Assert.Equal(4, Assert.Single(await f.Owner.EntriesAsync()).SareeCount); // Monday's entry, sent on Tuesday
 
         // A forged entry (worker says "Sunday" but typed it on Tuesday) is ignored by the owner.
-        var forged = new ProductionEntry(ProductionEntry.IdFor(f.Ramesh.Id, new DateOnly(2026, 11, 22)), f.Ramesh.Id, new DateOnly(2026, 11, 22), 9, EnteredBy.Employee, f.Clock.UtcNow, f.Clock.UtcNow);
+        var forged = new ProductionEntry(ProductionEntry.IdFor(f.Ramesh.Id, Loom.DefaultId, new DateOnly(2026, 11, 22)), f.Ramesh.Id, new DateOnly(2026, 11, 22), 9, EnteredBy.Employee, f.Clock.UtcNow, f.Clock.UtcNow);
         await ramesh.SyncStore.AddOutboxAsync([OutboxStore.Item(f.Ramesh.Id, RecordTypes.Entry, forged)]);
         await ramesh.SyncAsync();
         await f.Owner.SyncAsync();
@@ -426,5 +426,49 @@ public class NotificationTests
 
         var notice = Assert.Single(f.Relay1.Notifications);
         Assert.Equal("Weekly payments ready: ₹1,450 for 2 workers", notice.Message);
+    }
+}
+
+public class LoomSyncTests
+{
+    [Fact]
+    public async Task A_new_loom_reaches_linked_phones_and_counts_per_loom_come_back()
+    {
+        using var f = await new Factory().SetUpAsync();
+        var ramesh = await f.LinkAsync(f.Ramesh);
+        var suma = await f.LinkAsync(f.Suma);
+        var topic = await f.Owner.Sync.SetNotificationsAsync(true);
+
+        // The owner adds Loom 2 and gives Ramesh a rate on it, after his phone was linked.
+        var loom2 = (await new Workflow.LoomService(f.Owner.Context).AddAsync("Loom 2")).Value!;
+        Assert.True((await f.Owner.Employees.ChangeRateAsync(f.Ramesh.Id, loom2.Id, Money.FromRupees(700), new DateOnly(2026, 11, 1))).Ok);
+        await f.Owner.SyncAsync();
+        await ramesh.SyncAsync();
+        await suma.SyncAsync();
+
+        Assert.Equal(["Loom 1", "Loom 2"], (await suma.Inner.GetLoomsAsync()).Select(l => l.Name)); // names for everyone
+        Assert.DoesNotContain(await suma.Inner.GetRateChangesAsync(), r => r.EmployeeId == f.Ramesh.Id); // rates stay private
+        var today = (await ramesh.Worker.DashboardAsync()).Value!.TodayLooms;
+        Assert.Equal([("Loom 1", Money.FromRupees(500)), ("Loom 2", Money.FromRupees(700))], today.Select(c => (c.Loom.Name, c.Rate!.Value)));
+
+        // Ramesh types 2 on Loom 1 and 3 on Loom 2.
+        Assert.True((await ramesh.Production.SaveOwnTodayAsync(new Dictionary<string, int> { [Loom.DefaultId] = 2, [loom2.Id] = 3 })).Ok);
+        await ramesh.SyncAsync();
+        await f.Owner.SyncAsync();
+
+        var entries = await f.Owner.EntriesAsync();
+        Assert.Equal([(Loom.DefaultId, 2), (loom2.Id, 3)], entries.OrderBy(e => e.LoomId == Loom.DefaultId ? 0 : 1).Select(e => (e.LoomId, e.SareeCount)));
+        var week = (await f.Owner.Payments.WeekAsync(Factory.Today)).Value!;
+        Assert.Equal(Money.FromRupees((2 * 500) + (3 * 700)), week.Rows.Single(r => r.Employee.Id == f.Ramesh.Id).Payment.Total);
+        Assert.Equal((topic, "Sri Lakshmi Handlooms", "Ramesh submitted 5 sarees today"), Assert.Single(f.Relay1.Notifications));
+
+        // The owner corrects Loom 2: only that box is locked on Ramesh's phone.
+        await f.Owner.Production.SaveDayAsync(Factory.Today, new Dictionary<Workflow.EntryKey, int?> { [new(f.Ramesh.Id, loom2.Id)] = 4 });
+        await f.Owner.SyncAsync();
+        await ramesh.SyncAsync();
+        var dashboard = (await ramesh.Worker.DashboardAsync()).Value!;
+        Assert.Equal([(2, EnteredBy.Employee), (4, EnteredBy.Admin)], dashboard.TodayLooms.Select(c => (c.SareeCount!.Value, c.EnteredBy!.Value)));
+        Assert.False(dashboard.TodayLocked);
+        Assert.Equal(6, dashboard.Summary.TodaySarees);
     }
 }

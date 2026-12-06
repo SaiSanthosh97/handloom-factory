@@ -12,7 +12,7 @@ namespace HandloomFactory.App.ViewModels;
 
 public sealed record WorkerListItem(string Id, string Name, string Detail, bool IsActive);
 
-/// <summary>The Workers tab: active workers first, then disabled ones.</summary>
+/// <summary>The Workers tab: active workers first, then disabled ones; each with their rate on every loom.</summary>
 public sealed partial class WorkersViewModel(EmployeeService employees) : ObservableObject
 {
     public ObservableCollection<WorkerListItem> Workers { get; } = [];
@@ -23,11 +23,15 @@ public sealed partial class WorkersViewModel(EmployeeService employees) : Observ
     public async Task LoadAsync()
     {
         var result = await employees.ListAsync();
+        var items = result.Value ?? [];
+        var severalLooms = items.SelectMany(i => i.Rates).Select(r => r.Loom.Id).Distinct().Count() > 1;
         Workers.Clear();
-        foreach (var item in result.Value ?? [])
+        foreach (var item in items)
         {
             var e = item.Employee;
-            var rate = item.CurrentRate is { } r ? Show.PerSaree(r) : AppResources.Entry_NoRate;
+            var rate = item.Rates.Count == 0 ? AppResources.Entry_NoRate
+                : severalLooms ? string.Join(" · ", item.Rates.Select(r => Show.LoomRate(r.Loom.Name, r.Rate)))
+                : Show.PerSaree(item.Rates[0].Rate);
             Workers.Add(new WorkerListItem(e.Id, e.IsOwner ? Show.Format(AppResources.Workers_OwnerName, e.FullName) : e.FullName, e.IsActive ? $"{e.Code} · {rate}" : $"{e.Code} · {AppResources.Workers_Disabled}", e.IsActive));
         }
 
@@ -41,12 +45,43 @@ public sealed partial class WorkersViewModel(EmployeeService employees) : Observ
     private Task OpenAsync(WorkerListItem item) => Nav.GoAsync($"workerdetail?id={Uri.EscapeDataString(item.Id)}");
 }
 
-/// <summary>Add a worker, or view/edit one: name, phone, rate (with history), this week/month, disable/enable.</summary>
-public sealed partial class WorkerViewModel(EmployeeService employees, ReportService reports, PaymentService payments, SyncEngine sync, Dialogs dialogs) : ObservableObject, IQueryAttributable
+/// <summary>A loom's rate box when adding a worker (D22): empty = the worker doesn't weave on it.</summary>
+public sealed partial class LoomRateInput(Loom loom) : ObservableObject
+{
+    public Loom Loom { get; } = loom;
+
+    [ObservableProperty]
+    public partial string Text { get; set; } = "";
+}
+
+/// <summary>Add a worker, or view/edit one: name, phone, rates per loom (with history), this week/month, disable/enable.</summary>
+public sealed partial class WorkerViewModel(EmployeeService employees, LoomService looms, ReportService reports, PaymentService payments, SyncEngine sync, Dialogs dialogs) : ObservableObject, IQueryAttributable
 {
     private string? _id;
 
     public ObservableCollection<string> RateHistory { get; } = [];
+
+    /// <summary>New worker: a rate box per active loom.</summary>
+    public ObservableCollection<LoomRateInput> NewRates { get; } = [];
+
+    /// <summary>"Change rate": the active looms to choose from.</summary>
+    public ObservableCollection<Loom> Looms { get; } = [];
+
+    [ObservableProperty]
+    public partial Loom? RateLoom { get; set; }
+
+    /// <summary>More than one active loom: show the loom choice and loom names.</summary>
+    [ObservableProperty]
+    public partial bool HasSeveralLooms { get; set; }
+
+    /// <summary>The current rate per loom (shown above the history).</summary>
+    [ObservableProperty]
+    public partial string RatesText { get; set; } = "";
+
+    private IReadOnlyList<Core.Reports.LoomRate> _currentRates = [];
+
+    partial void OnRateLoomChanged(Loom? value) =>
+        NewRateText = _currentRates.FirstOrDefault(r => r.Loom.Id == value?.Id)?.Rate.ToPlainString() ?? "";
 
     /// <summary>The last 12 pay weeks, newest first: sarees, earnings and whether paid.</summary>
     public ObservableCollection<string> History { get; } = [];
@@ -94,9 +129,6 @@ public sealed partial class WorkerViewModel(EmployeeService employees, ReportSer
     public partial string Phone { get; set; } = "";
 
     [ObservableProperty]
-    public partial string RateText { get; set; } = "";
-
-    [ObservableProperty]
     public partial DateTime? RateFrom { get; set; }
 
     [ObservableProperty]
@@ -133,11 +165,21 @@ public sealed partial class WorkerViewModel(EmployeeService employees, ReportSer
     public async Task LoadAsync()
     {
         var today = await reports.TodayAsync();
+        var active = ((await looms.ListAsync()).Value ?? []).Where(l => l.IsActive).ToList();
+        HasSeveralLooms = active.Count > 1;
         if (_id is null)
         {
             IsNew = true;
             Title = AppResources.Worker_NewTitle;
             RateFrom = Periods.PayWeek(today).Start.ToDateTime(TimeOnly.MinValue); // so this week's days can be entered
+            if (NewRates.Count == 0)
+            {
+                foreach (var loom in active)
+                {
+                    NewRates.Add(new LoomRateInput(loom));
+                }
+            }
+
             return;
         }
 
@@ -160,12 +202,26 @@ public sealed partial class WorkerViewModel(EmployeeService employees, ReportSer
         TodayText = Show.Format(AppResources.Worker_Today, d.Summary.TodaySarees is { } t ? Show.Sarees(t) : AppResources.Worker_NotEntered);
         WeekText = Show.Format(AppResources.Worker_ThisWeek, d.Summary.ThisWeek.Sarees, d.Summary.ThisWeek.Earnings);
         MonthText = Show.Format(AppResources.Worker_ThisMonth, d.Summary.ThisMonth.Sarees, d.Summary.ThisMonth.Earnings);
-        NewRateText = d.Summary.CurrentRate?.ToPlainString() ?? "";
+        _currentRates = d.Summary.CurrentRates;
+        RatesText = d.Summary.CurrentRates.Count == 0 ? AppResources.Entry_NoRate
+            : string.Join("\n", d.Summary.CurrentRates.Select(r => HasSeveralLooms || d.Summary.CurrentRates.Count > 1 ? Show.LoomRate(r.Loom.Name, r.Rate) : Show.PerSaree(r.Rate)));
+        Looms.Clear();
+        foreach (var loom in active)
+        {
+            Looms.Add(loom);
+        }
+
+        RateLoom = active.FirstOrDefault(l => _currentRates.Any(r => r.Loom.Id == l.Id)) ?? active.FirstOrDefault();
+        NewRateText = _currentRates.FirstOrDefault(r => r.Loom.Id == RateLoom?.Id)?.Rate.ToPlainString() ?? "";
         NewRateFrom = today.ToDateTime(TimeOnly.MinValue);
         RateHistory.Clear();
+        var names = d.Looms.ToDictionary(l => l.Id, l => l.Name);
+        var showLoom = d.RateHistory.Select(c => c.LoomId).Distinct().Count() > 1 || HasSeveralLooms;
         foreach (var change in d.RateHistory)
         {
-            RateHistory.Add(Show.Format(AppResources.Worker_RateFromItem, change.Rate, Show.DayWithYear(change.EffectiveFrom)));
+            RateHistory.Add(showLoom
+                ? Show.Format(AppResources.Worker_RateLoomFromItem, names.GetValueOrDefault(change.LoomId, change.LoomId), change.Rate, Show.DayWithYear(change.EffectiveFrom))
+                : Show.Format(AppResources.Worker_RateFromItem, change.Rate, Show.DayWithYear(change.EffectiveFrom)));
         }
 
         var channel = await sync.ChannelAsync(_id);
@@ -206,13 +262,19 @@ public sealed partial class WorkerViewModel(EmployeeService employees, ReportSer
         {
             if (IsNew)
             {
-                if (!Money.TryParse(RateText, out var rate) || rate.Paise <= 0)
+                var rates = new Dictionary<string, Money>();
+                foreach (var input in NewRates.Where(i => i.Text.Trim().Length > 0))
                 {
-                    await dialogs.ErrorAsync(new Error(ErrorCode.RateInvalid));
-                    return;
+                    if (!Money.TryParse(input.Text, out var rate) || rate.Paise <= 0)
+                    {
+                        await dialogs.ErrorAsync(new Error(ErrorCode.RateInvalid, input.Loom.Name));
+                        return;
+                    }
+
+                    rates[input.Loom.Id] = rate;
                 }
 
-                var created = await employees.CreateAsync(Name, Phone, rate, DateOnly.FromDateTime(RateFrom ?? DateTime.Today));
+                var created = await employees.CreateAsync(Name, Phone, rates, DateOnly.FromDateTime(RateFrom ?? DateTime.Today));
                 if (!created.Ok)
                 {
                     await dialogs.ErrorAsync(created.Error);
@@ -247,7 +309,12 @@ public sealed partial class WorkerViewModel(EmployeeService employees, ReportSer
             return;
         }
 
-        var result = await employees.ChangeRateAsync(_id!, rate, DateOnly.FromDateTime(NewRateFrom ?? DateTime.Today));
+        if (RateLoom is not { } loom)
+        {
+            return;
+        }
+
+        var result = await employees.ChangeRateAsync(_id!, loom.Id, rate, DateOnly.FromDateTime(NewRateFrom ?? DateTime.Today));
         if (!result.Ok)
         {
             await dialogs.ErrorAsync(result.Error);

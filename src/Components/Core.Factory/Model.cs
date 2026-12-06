@@ -66,24 +66,61 @@ public sealed record Employee(
 }
 
 /// <summary>
-/// One step in an employee's rate history: from <see cref="EffectiveFrom"/> (inclusive) until the next change, each
-/// saree pays <see cref="Rate"/>. One change per employee per day: the id is derived from both (D6).
+/// A loom in the factory (0.7.0, D22). Looms are classified by rate: each worker has a rate per saree for every loom
+/// they weave on, and enters a count per loom each day. Looms are never deleted, only disabled, so history stays.
 /// </summary>
+/// <param name="Order">Position in lists (1, 2, 3…), so "Loom 1" comes before "Loom 2".</param>
+public sealed record Loom(
+    string Id,
+    string Name,
+    bool IsActive,
+    int Order,
+    DateTimeOffset CreatedAt,
+    DateTimeOffset UpdatedAt)
+{
+    /// <summary>
+    /// The first loom. Every rate and entry made before looms existed belongs to it (database migration 5, export
+    /// files format 1, and messages from phones on older app versions).
+    /// </summary>
+    public const string DefaultId = "loom-1";
+
+    public const string DefaultName = "Loom 1";
+
+    public const int MaxNameLength = 40;
+
+    public static Loom Default(DateTimeOffset now) => new(DefaultId, DefaultName, true, 1, now, now);
+
+    /// <summary>The key for one more loom ("Loom 2", "Loom 3"… by default).</summary>
+    public static string NewId() => "loom-" + Ids.New();
+}
+
+/// <summary>
+/// One step in an employee's rate history for one loom: from <see cref="EffectiveFrom"/> (inclusive) until the next
+/// change, each saree woven on <see cref="LoomId"/> pays <see cref="Rate"/>. One change per employee, loom and day:
+/// the id is derived from all three (D6, D22).
+/// </summary>
+/// <param name="LoomId">Last and optional, so records from older phones and files mean the first loom.</param>
 public sealed record RateChange(
     string Id,
     string EmployeeId,
     Money Rate,
     DateOnly EffectiveFrom,
-    DateTimeOffset CreatedAt)
+    DateTimeOffset CreatedAt,
+    string LoomId = Loom.DefaultId)
 {
-    public static string IdFor(string employeeId, DateOnly effectiveFrom) =>
-        Ids.For("rate", employeeId, effectiveFrom.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture));
+    /// <remarks>The first loom keeps the id used before looms existed, so old rates and new ones are the same record.</remarks>
+    public static string IdFor(string employeeId, string loomId, DateOnly effectiveFrom) => loomId == Loom.DefaultId
+        ? Ids.For("rate", employeeId, Day(effectiveFrom))
+        : Ids.For("rate", employeeId, loomId, Day(effectiveFrom));
+
+    internal static string Day(DateOnly day) => day.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
 }
 
 /// <summary>
-/// Sarees one employee produced on one day. The id is derived from employee + date, so there is exactly one entry
-/// per employee per day on every phone, without a server.
+/// Sarees one employee wove on one loom on one day. The id is derived from employee + loom + date, so there is exactly
+/// one entry per employee, loom and day on every phone, without a server.
 /// </summary>
+/// <param name="LoomId">Last and optional, so entries from older phones and files mean the first loom.</param>
 public sealed record ProductionEntry(
     string Id,
     string EmployeeId,
@@ -91,10 +128,13 @@ public sealed record ProductionEntry(
     int SareeCount,
     EnteredBy EnteredBy,
     DateTimeOffset CreatedAt,
-    DateTimeOffset UpdatedAt)
+    DateTimeOffset UpdatedAt,
+    string LoomId = Loom.DefaultId)
 {
-    public static string IdFor(string employeeId, DateOnly date) =>
-        Ids.For("entry", employeeId, date.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture));
+    /// <remarks>The first loom keeps the id used before looms existed (same record as an entry from an older phone).</remarks>
+    public static string IdFor(string employeeId, string loomId, DateOnly date) => loomId == Loom.DefaultId
+        ? Ids.For("entry", employeeId, RateChange.Day(date))
+        : Ids.For("entry", employeeId, loomId, RateChange.Day(date));
 }
 
 /// <summary>An append-only record of who changed what, shown to the owner.</summary>
@@ -127,4 +167,6 @@ public static class AuditActions
     public const string FactoryUpdated = "FactoryUpdated";
     public const string OwnerWeaves = "OwnerWeaves";
     public const string PinReset = "PinReset";
+    public const string LoomAdded = "LoomAdded";
+    public const string LoomUpdated = "LoomUpdated";
 }

@@ -11,7 +11,7 @@ namespace HandloomFactory.Core.Sync;
 /// Who gets what (D5):
 /// <list type="bullet">
 /// <item>Owner phone: a worker's entries, rates, payments and own employee record go to that worker's channel only;
-/// factory details go to every linked worker. Disabling a worker queues "revoke".</item>
+/// factory details and looms go to every linked worker. Disabling a worker queues "revoke".</item>
 /// <item>Worker phone: only the worker's own entries go to the owner.</item>
 /// </list>
 /// Records arriving FROM sync are written to the inner store directly, so they are never echoed back.
@@ -49,6 +49,14 @@ public sealed class OutboxStore(IFactoryStore inner, ISyncStore sync) : IFactory
             foreach (var channel in linked)
             {
                 yield return Item(channel, RecordTypes.Factory, factory);
+            }
+        }
+
+        foreach (var loom in changes.Looms)
+        {
+            foreach (var channel in linked)
+            {
+                yield return Item(channel, RecordTypes.Loom, loom); // loom names for the worker's day screen
             }
         }
 
@@ -96,6 +104,8 @@ public sealed class OutboxStore(IFactoryStore inner, ISyncStore sync) : IFactory
     public Task<FactoryInfo?> GetFactoryAsync(CancellationToken cancellationToken = default) => inner.GetFactoryAsync(cancellationToken);
 
     public Task<IReadOnlyList<Employee>> GetEmployeesAsync(CancellationToken cancellationToken = default) => inner.GetEmployeesAsync(cancellationToken);
+
+    public Task<IReadOnlyList<Loom>> GetLoomsAsync(CancellationToken cancellationToken = default) => inner.GetLoomsAsync(cancellationToken);
 
     public Task<IReadOnlyList<RateChange>> GetRateChangesAsync(CancellationToken cancellationToken = default) => inner.GetRateChangesAsync(cancellationToken);
 

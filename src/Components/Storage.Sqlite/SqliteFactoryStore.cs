@@ -20,19 +20,24 @@ public sealed class SqliteFactoryStore(FactoryDatabase db) : IFactoryStore
             "SELECT id, code, full_name, phone, role, is_active, created_at, updated_at, weaves FROM employee ORDER BY code;",
             r => new Employee(r.GetString(0), r.GetString(1), r.GetString(2), r.NullableString(3), (Role)r.GetInt32(4), r.GetInt32(5) != 0, ParseUtc(r.GetString(6)), ParseUtc(r.GetString(7)), r.GetInt32(8) != 0)), cancellationToken);
 
+    public Task<IReadOnlyList<Loom>> GetLoomsAsync(CancellationToken cancellationToken = default) =>
+        db.UseAsync<IReadOnlyList<Loom>>(c => c.Query(
+            "SELECT id, name, is_active, sort_order, created_at, updated_at FROM loom ORDER BY sort_order, name;",
+            r => new Loom(r.GetString(0), r.GetString(1), r.GetInt32(2) != 0, r.GetInt32(3), ParseUtc(r.GetString(4)), ParseUtc(r.GetString(5)))), cancellationToken);
+
     public Task<IReadOnlyList<RateChange>> GetRateChangesAsync(CancellationToken cancellationToken = default) =>
         db.UseAsync<IReadOnlyList<RateChange>>(c => c.Query(
-            "SELECT id, employee_id, rate_paise, effective_from, created_at FROM rate_change ORDER BY employee_id, effective_from;",
-            r => new RateChange(r.GetString(0), r.GetString(1), new Money(r.GetInt64(2)), ParseDay(r.GetString(3)), ParseUtc(r.GetString(4)))), cancellationToken);
+            "SELECT id, employee_id, rate_paise, effective_from, created_at, loom_id FROM rate_change ORDER BY employee_id, loom_id, effective_from;",
+            r => new RateChange(r.GetString(0), r.GetString(1), new Money(r.GetInt64(2)), ParseDay(r.GetString(3)), ParseUtc(r.GetString(4)), r.GetString(5))), cancellationToken);
 
     public Task<IReadOnlyList<ProductionEntry>> GetEntriesAsync(DateRange range, string? employeeId = null, CancellationToken cancellationToken = default) =>
         db.UseAsync<IReadOnlyList<ProductionEntry>>(c => c.Query(
             """
-            SELECT id, employee_id, entry_date, saree_count, entered_by, created_at, updated_at FROM production_entry
+            SELECT id, employee_id, entry_date, saree_count, entered_by, created_at, updated_at, loom_id FROM production_entry
             WHERE entry_date BETWEEN $from AND $to AND ($employee IS NULL OR employee_id = $employee)
-            ORDER BY entry_date, employee_id;
+            ORDER BY entry_date, employee_id, loom_id;
             """,
-            r => new ProductionEntry(r.GetString(0), r.GetString(1), ParseDay(r.GetString(2)), r.GetInt32(3), (EnteredBy)r.GetInt32(4), ParseUtc(r.GetString(5)), ParseUtc(r.GetString(6))),
+            r => new ProductionEntry(r.GetString(0), r.GetString(1), ParseDay(r.GetString(2)), r.GetInt32(3), (EnteredBy)r.GetInt32(4), ParseUtc(r.GetString(5)), ParseUtc(r.GetString(6)), r.GetString(7)),
             ("$from", Day(range.Start)), ("$to", Day(range.End)), ("$employee", employeeId)), cancellationToken);
 
     public Task<IReadOnlyList<Payment>> GetPaymentsAsync(string? employeeId = null, CancellationToken cancellationToken = default) =>
@@ -58,7 +63,7 @@ public sealed class SqliteFactoryStore(FactoryDatabase db) : IFactoryStore
             }
 
             c.Run("DELETE FROM credential WHERE employee_id NOT IN (SELECT id FROM import_keep);", t);
-            foreach (var table in new[] { "payment", "production_entry", "rate_change", "audit_log", "factory" })
+            foreach (var table in new[] { "payment", "production_entry", "rate_change", "loom", "audit_log", "factory" })
             {
                 c.Run($"DELETE FROM {table};", t);
             }
@@ -68,6 +73,7 @@ public sealed class SqliteFactoryStore(FactoryDatabase db) : IFactoryStore
 
             var changes = new ChangeSet { Factory = data.Factory };
             changes.Employees.AddRange(data.Employees);
+            changes.Looms.AddRange(data.Looms ?? []);
             changes.Rates.AddRange(data.Rates);
             changes.Entries.AddRange(data.Entries);
             changes.Payments.AddRange(data.Payments);
@@ -113,25 +119,35 @@ public sealed class SqliteFactoryStore(FactoryDatabase db) : IFactoryStore
                     t, ("$id", e.Id), ("$code", e.Code), ("$name", e.FullName), ("$phone", e.PhoneNumber), ("$role", (int)e.Role), ("$active", e.IsActive ? 1 : 0), ("$created", Utc(e.CreatedAt)), ("$updated", Utc(e.UpdatedAt)), ("$weaves", e.Weaves ? 1 : 0));
             }
 
+            foreach (var l in changes.Looms)
+            {
+                c.Run(
+                    """
+                    INSERT INTO loom (id, name, is_active, sort_order, created_at, updated_at) VALUES ($id, $name, $active, $order, $created, $updated)
+                    ON CONFLICT(id) DO UPDATE SET name = $name, is_active = $active, sort_order = $order, updated_at = $updated;
+                    """,
+                    t, ("$id", l.Id), ("$name", l.Name), ("$active", l.IsActive ? 1 : 0), ("$order", l.Order), ("$created", Utc(l.CreatedAt)), ("$updated", Utc(l.UpdatedAt)));
+            }
+
             foreach (var r in changes.Rates)
             {
                 c.Run(
                     """
-                    INSERT INTO rate_change (id, employee_id, rate_paise, effective_from, created_at) VALUES ($id, $employee, $rate, $from, $created)
+                    INSERT INTO rate_change (id, employee_id, rate_paise, effective_from, created_at, loom_id) VALUES ($id, $employee, $rate, $from, $created, $loom)
                     ON CONFLICT(id) DO UPDATE SET rate_paise = $rate, created_at = $created;
                     """,
-                    t, ("$id", r.Id), ("$employee", r.EmployeeId), ("$rate", r.Rate.Paise), ("$from", Day(r.EffectiveFrom)), ("$created", Utc(r.CreatedAt)));
+                    t, ("$id", r.Id), ("$employee", r.EmployeeId), ("$rate", r.Rate.Paise), ("$from", Day(r.EffectiveFrom)), ("$created", Utc(r.CreatedAt)), ("$loom", r.LoomId));
             }
 
             foreach (var e in changes.Entries)
             {
                 c.Run(
                     """
-                    INSERT INTO production_entry (id, employee_id, entry_date, saree_count, entered_by, created_at, updated_at)
-                    VALUES ($id, $employee, $date, $count, $by, $created, $updated)
+                    INSERT INTO production_entry (id, employee_id, loom_id, entry_date, saree_count, entered_by, created_at, updated_at)
+                    VALUES ($id, $employee, $loom, $date, $count, $by, $created, $updated)
                     ON CONFLICT(id) DO UPDATE SET saree_count = $count, entered_by = $by, updated_at = $updated;
                     """,
-                    t, ("$id", e.Id), ("$employee", e.EmployeeId), ("$date", Day(e.Date)), ("$count", e.SareeCount), ("$by", (int)e.EnteredBy), ("$created", Utc(e.CreatedAt)), ("$updated", Utc(e.UpdatedAt)));
+                    t, ("$id", e.Id), ("$employee", e.EmployeeId), ("$loom", e.LoomId), ("$date", Day(e.Date)), ("$count", e.SareeCount), ("$by", (int)e.EnteredBy), ("$created", Utc(e.CreatedAt)), ("$updated", Utc(e.UpdatedAt)));
             }
 
             foreach (var id in changes.DeletedEntries.Select(e => e.Id))

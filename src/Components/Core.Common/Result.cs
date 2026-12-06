@@ -30,6 +30,9 @@ public enum ErrorCode
     InviteExpired,
     NoInternet,
     TodaySetByOwner,
+    LoomNameTaken,
+    LastActiveLoom,
+    NoLoomRate,
 }
 
 public sealed record Error(ErrorCode Code, string? Detail = null);

@@ -260,9 +260,31 @@ public sealed partial class JoinViewModel(SyncEngine sync, SyncScheduler schedul
     }
 }
 
+/// <summary>One loom's box on the worker's home screen (D22).</summary>
+public sealed partial class TodayLoomBox(DaySheetCell cell, bool showName) : ObservableObject
+{
+    public string LoomId { get; } = cell.Loom.Id;
+
+    public int? Saved { get; } = cell.SareeCount;
+
+    /// <summary>The owner set this loom today: the worker can't change it (D10).</summary>
+    public bool IsLocked { get; } = cell.EnteredBy == EnteredBy.Admin;
+
+    /// <summary>"Loom 2 · ₹700 per saree" (the loom name only when the worker has several looms).</summary>
+    public string Label { get; } = (showName ? $"{cell.Loom.Name} · " : "") + (cell.Rate is { } r ? Show.PerSaree(r) : "")
+        + (cell.EnteredBy == EnteredBy.Admin ? $" · {AppResources.WorkerHome_LoomLocked}" : "");
+
+    public double FontSize => showName ? 36 : 48;
+
+    [ObservableProperty]
+    public partial string Text { get; set; } = cell.SareeCount?.ToString(CultureInfo.InvariantCulture) ?? "";
+
+    public bool IsEditable => !IsLocked;
+}
+
 /// <summary>
-/// The worker's own home screen: a big box for today's sarees, this week and month with earnings, recent weeks with
-/// payment status, and whether everything has reached the owner's phone.
+/// The worker's own home screen: a big box per loom for today's sarees, this week and month with earnings, recent
+/// weeks with payment status, and whether everything has reached the owner's phone.
 /// </summary>
 public sealed partial class WorkerHomeViewModel : ObservableObject
 {
@@ -291,14 +313,20 @@ public sealed partial class WorkerHomeViewModel : ObservableObject
 
     public ObservableCollection<string> Weeks { get; } = [];
 
+    /// <summary>Today: a box per loom the worker weaves on.</summary>
+    public ObservableCollection<TodayLoomBox> TodayLooms { get; } = [];
+
+    [ObservableProperty]
+    public partial bool HasNoLoom { get; set; }
+
+    [ObservableProperty]
+    public partial bool CanSave { get; set; }
+
     [ObservableProperty]
     public partial string Greeting { get; set; } = "";
 
     [ObservableProperty]
     public partial string TodayTitle { get; set; } = "";
-
-    [ObservableProperty]
-    public partial string TodayText { get; set; } = "";
 
     [ObservableProperty]
     public partial bool TodayLocked { get; set; }
@@ -330,7 +358,8 @@ public sealed partial class WorkerHomeViewModel : ObservableObject
     [ObservableProperty]
     public partial bool IsRefreshing { get; set; }
 
-    private bool _typing;
+    /// <summary>The worker has typed something not saved yet: a reload keeps the typed numbers.</summary>
+    private bool Typing => TodayLooms.Any(b => b.Text != (b.Saved?.ToString(CultureInfo.InvariantCulture) ?? ""));
 
     public async Task LoadAsync()
     {
@@ -344,12 +373,22 @@ public sealed partial class WorkerHomeViewModel : ObservableObject
         var s = d.Summary;
         Greeting = Show.Format(AppResources.Home_Hello, d.Worker.FullName);
         TodayTitle = $"{AppResources.Home_Today} · {Show.Day(s.Today)}";
-        if (!_typing)
+        var typed = Typing ? TodayLooms.ToDictionary(b => b.LoomId, b => b.Text) : [];
+        TodayLooms.Clear();
+        foreach (var cell in d.TodayLooms)
         {
-            TodayText = s.TodaySarees?.ToString(CultureInfo.InvariantCulture) ?? "";
+            var box = new TodayLoomBox(cell, d.TodayLooms.Count > 1);
+            if (!box.IsLocked && typed.TryGetValue(box.LoomId, out var text))
+            {
+                box.Text = text;
+            }
+
+            TodayLooms.Add(box);
         }
 
+        HasNoLoom = d.TodayLooms.Count == 0;
         TodayLocked = d.TodayLocked;
+        CanSave = !TodayLocked && !HasNoLoom;
         WeekText = $"{AppResources.Home_ThisWeek} · {Show.Range(s.Week)}";
         WeekMoney = $"{Show.Sarees(s.ThisWeek.Sarees)} · {s.ThisWeek.Earnings}";
         MonthText = Show.Month(s.Today);
@@ -368,8 +407,6 @@ public sealed partial class WorkerHomeViewModel : ObservableObject
         HasUpdate = _updates.Available is not null;
     }
 
-    partial void OnTodayTextChanged(string value) => _typing = true;
-
     [RelayCommand]
     private async Task SaveAsync()
     {
@@ -378,7 +415,31 @@ public sealed partial class WorkerHomeViewModel : ObservableObject
             return;
         }
 
-        if (!int.TryParse(TodayText.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out var count))
+        // An empty box is "not woven on today", or 0 if a number was saved before (it can't be removed from here).
+        var counts = new Dictionary<string, int>();
+        foreach (var box in TodayLooms.Where(b => !b.IsLocked))
+        {
+            var text = box.Text.Trim();
+            if (text.Length == 0)
+            {
+                if (box.Saved is not null)
+                {
+                    counts[box.LoomId] = 0;
+                }
+
+                continue;
+            }
+
+            if (!int.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out var count))
+            {
+                await _dialogs.AlertAsync(AppResources.Common_Check, AppResources.WorkerHome_TypeNumber);
+                return;
+            }
+
+            counts[box.LoomId] = count;
+        }
+
+        if (counts.Count == 0)
         {
             await _dialogs.AlertAsync(AppResources.Common_Check, AppResources.WorkerHome_TypeNumber);
             return;
@@ -387,14 +448,18 @@ public sealed partial class WorkerHomeViewModel : ObservableObject
         IsBusy = true;
         try
         {
-            var result = await _production.SaveOwnTodayAsync(count);
+            var result = await _production.SaveOwnTodayAsync(counts);
             if (!result.Ok)
             {
-                await _dialogs.ErrorAsync(result.Error?.Code == ErrorCode.NotAllowed ? new Error(ErrorCode.TodaySetByOwner) : result.Error);
+                await _dialogs.ErrorAsync(result.Error?.Code == ErrorCode.NotAllowed ? new Error(ErrorCode.TodaySetByOwner, result.Error.Detail) : result.Error);
                 return;
             }
 
-            _typing = false;
+            foreach (var box in TodayLooms)
+            {
+                box.Text = box.Saved?.ToString(CultureInfo.InvariantCulture) ?? ""; // not "typing" any more: the reload shows what was saved
+            }
+
             Dialogs.Toast(AppResources.Entry_Saved);
             _scheduler.SyncSoon(TimeSpan.Zero);
             await LoadAsync();
@@ -405,17 +470,19 @@ public sealed partial class WorkerHomeViewModel : ObservableObject
         }
     }
 
+    /// <summary>Refresh button and pull-down: send and fetch now, then reload.</summary>
     [RelayCommand]
     private async Task SyncNowAsync()
     {
-        var report = await _scheduler.RunAsync();
-        if (report.Error is not null)
+        try
         {
-            Dialogs.Toast(AppResources.Sync_Offline);
+            await _scheduler.RefreshAsync();
+            await LoadAsync();
         }
-
-        await LoadAsync();
-        IsRefreshing = false;
+        finally
+        {
+            IsRefreshing = false;
+        }
     }
 
     [RelayCommand]

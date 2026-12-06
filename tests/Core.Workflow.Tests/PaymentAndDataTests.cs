@@ -281,7 +281,7 @@ public class DataExchangeTests
     {
         var (phone, _) = await FactoryWithHistoryAsync();
         using var __ = phone;
-        var file = (await phone.Data.ExportAsync(Version)).Value!.Replace("\"formatVersion\": 1", "\"formatVersion\": 99", StringComparison.Ordinal);
+        var file = (await phone.Data.ExportAsync(Version)).Value!.Replace($"\"formatVersion\": {FactoryData.CurrentFormat}", "\"formatVersion\": 99", StringComparison.Ordinal);
         Assert.Equal(ErrorCode.ImportTooNew, phone.Data.Preview(file).Error?.Code);
     }
 
@@ -310,7 +310,7 @@ public class AuditTests
         var lines = (await audit.RecentAsync()).Value!;
         Assert.Equal(AuditActions.EntrySaved, lines[0].Action);
         Assert.Equal("Santhosh", lines[0].Who);
-        Assert.Contains("Ramesh 2026-11-23: 3", lines[0].After, StringComparison.Ordinal);
+        Assert.Contains("Ramesh 2026-11-23 Loom 1: 3", lines[0].After, StringComparison.Ordinal);
         Assert.Equal(AuditActions.FactorySetUp, lines[^1].Action);
 
         phone.Session.SignIn(ramesh);

@@ -6,9 +6,10 @@ using HandloomFactory.Core.Factory;
 namespace HandloomFactory.Core.Workflow;
 
 /// <summary>
-/// Everything about the factory, as written to an export file (D18): factory, people, rate history, every entry,
-/// every payment and the audit log. Never contains PINs or keys.
+/// Everything about the factory, as written to an export file (D18): factory, people, looms, rate history, every
+/// entry, every payment and the audit log. Never contains PINs or keys.
 /// </summary>
+/// <param name="Looms">Format 2 (0.7.0). Files of format 1 have none: they are read with the first loom only.</param>
 public sealed record FactoryData(
     int FormatVersion,
     DateTimeOffset ExportedAt,
@@ -18,10 +19,12 @@ public sealed record FactoryData(
     IReadOnlyList<RateChange> Rates,
     IReadOnlyList<ProductionEntry> Entries,
     IReadOnlyList<Payment> Payments,
-    IReadOnlyList<AuditEntry> Audit)
+    IReadOnlyList<AuditEntry> Audit,
+    IReadOnlyList<Loom>? Looms = null)
 {
     /// <summary>Raise when the file layout changes; older apps then refuse newer files instead of misreading them.</summary>
-    public const int CurrentFormat = 1;
+    /// <remarks>2 (0.7.0): looms, and several entries per worker and day (one per loom).</remarks>
+    public const int CurrentFormat = 2;
 
     /// <summary>"handloom-factory-data" marks the file so other JSON files are refused. Set when writing.</summary>
     public string? Kind { get; init; }
@@ -62,15 +65,27 @@ public static class FactoryDataFile
             return Result.Fail<FactoryData>(ErrorCode.ImportTooNew);
         }
 
+        if (data.Factory is not null && data.Looms is null)
+        {
+            data = data with { Looms = [Loom.Default(data.Factory.CreatedAt)] }; // format 1: everything was "Loom 1"
+        }
+
         return Validate(data) is { } problem ? Result.Fail<FactoryData>(ErrorCode.ImportInvalid, problem) : Result.Success(data);
     }
 
     /// <summary>Checks the file is complete and consistent before anything on the phone is replaced.</summary>
     private static string? Validate(FactoryData data)
     {
-        if (data.Factory is null || data.Employees is null || data.Rates is null || data.Entries is null || data.Payments is null || data.Audit is null)
+        if (data.Factory is null || data.Employees is null || data.Rates is null || data.Entries is null || data.Payments is null || data.Audit is null || data.Looms is null)
         {
             return "missing section";
+        }
+
+        var looms = data.Looms.Select(l => l.Id).ToHashSet();
+        if (looms.Count != data.Looms.Count || data.Looms.Any(l => string.IsNullOrWhiteSpace(l.Name))
+            || data.Rates.Any(r => !looms.Contains(r.LoomId)) || data.Entries.Any(e => !looms.Contains(e.LoomId)))
+        {
+            return "duplicate or unknown loom";
         }
 
         var ids = data.Employees.Select(e => e.Id).ToHashSet();
@@ -91,7 +106,7 @@ public static class FactoryDataFile
             return "record for an unknown employee or a bad value";
         }
 
-        if (data.Entries.Select(e => (e.EmployeeId, e.Date)).Distinct().Count() != data.Entries.Count
+        if (data.Entries.Select(e => (e.EmployeeId, e.LoomId, e.Date)).Distinct().Count() != data.Entries.Count
             || data.Payments.Select(p => (p.EmployeeId, p.WeekStart)).Distinct().Count() != data.Payments.Count)
         {
             return "duplicate entry or payment";

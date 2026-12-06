@@ -21,10 +21,12 @@ public enum ReportMode
 public sealed record DayCell(string Weekday, string Count);
 
 /// <summary>One worker's card: name, sarees, rate, earnings; in week mode also the seven days and the payment.</summary>
+/// <param name="Looms">"Loom 1: 2 · Loom 2: 3" when the report has several looms, else empty.</param>
 public sealed record ReportCard(
     string EmployeeId,
     string Name,
     string Sarees,
+    string Looms,
     string Rate,
     string Earnings,
     IReadOnlyList<DayCell> Days,
@@ -37,6 +39,8 @@ public sealed record ReportCard(
 {
     public bool HasDays => Days.Count > 0;
 
+    public bool HasLooms => Looms.Length > 0;
+
     public bool HasPayment => PaymentText.Length > 0;
 
     public bool HasPaymentNote => PaymentNote.Length > 0;
@@ -46,9 +50,39 @@ public sealed record ReportCard(
 /// Reports (Week / Month / Year) and weekly payments (D7, D11). The week view shows each worker's days, what is to
 /// pay (including corrections to earlier paid weeks) and lets the owner mark it paid with a paid date.
 /// </summary>
-public sealed partial class ReportViewModel(ReportService reports, PaymentService payments, Dialogs dialogs) : ObservableObject
+public sealed partial class ReportViewModel : ObservableObject
 {
+    private readonly ReportService _reports;
+    private readonly PaymentService _payments;
+    private readonly Dialogs _dialogs;
+    private readonly SyncScheduler _scheduler;
     private DateOnly _day;
+
+    public ReportViewModel(ReportService reports, PaymentService payments, Dialogs dialogs, SyncScheduler scheduler)
+    {
+        _reports = reports;
+        _payments = payments;
+        _dialogs = dialogs;
+        _scheduler = scheduler;
+
+        // Numbers from workers' phones change the report: show them without leaving the screen.
+        scheduler.Synced += report =>
+        {
+            if (report.Received > 0 && _shown is not null)
+            {
+                _ = LoadAsync();
+            }
+        };
+    }
+
+    /// <summary>Fetch workers' numbers now and reload the report.</summary>
+    [RelayCommand]
+    private async Task RefreshAsync()
+    {
+        await _scheduler.RefreshAsync();
+        await LoadAsync();
+    }
+
     private DateOnly _today;
     private DateRange _week;
 
@@ -105,7 +139,7 @@ public sealed partial class ReportViewModel(ReportService reports, PaymentServic
 
     public async Task LoadAsync()
     {
-        _today = await reports.TodayAsync();
+        _today = await _reports.TodayAsync();
         if (_day == default)
         {
             _day = _today;
@@ -116,9 +150,9 @@ public sealed partial class ReportViewModel(ReportService reports, PaymentServic
         IsYear = Mode == ReportMode.Year;
         var result = Mode switch
         {
-            ReportMode.Month => await reports.MonthlyAsync(_day),
-            ReportMode.Year => await reports.YearlyAsync(_day.Year),
-            _ => await reports.WeeklyAsync(_day),
+            ReportMode.Month => await _reports.MonthlyAsync(_day),
+            ReportMode.Year => await _reports.YearlyAsync(_day.Year),
+            _ => await _reports.WeeklyAsync(_day),
         };
         if (!result.Ok)
         {
@@ -129,7 +163,7 @@ public sealed partial class ReportViewModel(ReportService reports, PaymentServic
         WeekPayments? week = null;
         if (Mode == ReportMode.Week)
         {
-            week = (await payments.WeekAsync(_day)).Value;
+            week = (await _payments.WeekAsync(_day)).Value;
             _week = report.Period;
             MinPaidDate = _week.Start.ToDateTime(TimeOnly.MinValue);
             MaxPaidDate = (_today < _week.End ? _today : _week.End).ToDateTime(TimeOnly.MinValue);
@@ -187,12 +221,12 @@ public sealed partial class ReportViewModel(ReportService reports, PaymentServic
     private async Task MarkPaidAsync(ReportCard card)
     {
         var paidOn = DateOnly.FromDateTime(PaidDate ?? DateTime.Today);
-        if (!await dialogs.ConfirmAsync(AppResources.Report_ConfirmPaidTitle, Show.Format(AppResources.Report_ConfirmPaid, card.Amount, card.Name, Show.Day(paidOn)), AppResources.Report_MarkPaid))
+        if (!await _dialogs.ConfirmAsync(AppResources.Report_ConfirmPaidTitle, Show.Format(AppResources.Report_ConfirmPaid, card.Amount, card.Name, Show.Day(paidOn)), AppResources.Report_MarkPaid))
         {
             return;
         }
 
-        var result = await payments.MarkPaidAsync(card.EmployeeId, _week.Start, paidOn);
+        var result = await _payments.MarkPaidAsync(card.EmployeeId, _week.Start, paidOn);
         await AfterAsync(result);
     }
 
@@ -200,32 +234,32 @@ public sealed partial class ReportViewModel(ReportService reports, PaymentServic
     private async Task MarkAllPaidAsync()
     {
         var paidOn = DateOnly.FromDateTime(PaidDate ?? DateTime.Today);
-        var week = (await payments.WeekAsync(_week.Start)).Value;
-        if (week is null || !await dialogs.ConfirmAsync(AppResources.Report_ConfirmPaidTitle, Show.Format(AppResources.Report_ConfirmAllPaid, week.PendingTotal, Show.Day(paidOn)), AppResources.Report_MarkAllPaid))
+        var week = (await _payments.WeekAsync(_week.Start)).Value;
+        if (week is null || !await _dialogs.ConfirmAsync(AppResources.Report_ConfirmPaidTitle, Show.Format(AppResources.Report_ConfirmAllPaid, week.PendingTotal, Show.Day(paidOn)), AppResources.Report_MarkAllPaid))
         {
             return;
         }
 
-        var result = await payments.MarkWeekPaidAsync(_week.Start, paidOn);
+        var result = await _payments.MarkWeekPaidAsync(_week.Start, paidOn);
         await AfterAsync(result);
     }
 
     [RelayCommand]
     private async Task UndoPaidAsync(ReportCard card)
     {
-        if (!await dialogs.ConfirmAsync(AppResources.Report_ConfirmUndoTitle, Show.Format(AppResources.Report_ConfirmUndo, card.Name), AppResources.Report_Undo))
+        if (!await _dialogs.ConfirmAsync(AppResources.Report_ConfirmUndoTitle, Show.Format(AppResources.Report_ConfirmUndo, card.Name), AppResources.Report_Undo))
         {
             return;
         }
 
-        await AfterAsync(await payments.UnmarkAsync(card.EmployeeId, _week.Start));
+        await AfterAsync(await _payments.UnmarkAsync(card.EmployeeId, _week.Start));
     }
 
     private async Task AfterAsync(Result result)
     {
         if (!result.Ok)
         {
-            await dialogs.ErrorAsync(result.Error);
+            await _dialogs.ErrorAsync(result.Error);
             return;
         }
 
@@ -255,7 +289,7 @@ public sealed partial class ReportViewModel(ReportService reports, PaymentServic
         var headings = new ReportCsv.Headings(
             AppResources.Csv_Code, AppResources.Report_Worker, AppResources.Csv_Sarees, AppResources.Csv_Rate, AppResources.Csv_Earnings,
             AppResources.Csv_Payment, AppResources.Report_PaidDate, AppResources.Csv_PaidAmount, AppResources.Report_Total, AppResources.Report_Varies,
-            AppResources.Csv_Paid, AppResources.Csv_ToPay);
+            AppResources.Csv_Paid, AppResources.Csv_ToPay, AppResources.Csv_LoomSarees);
         var csv = ReportCsv.Write(title, report, payments, headings);
         var name = $"handloom-{Mode.ToString().ToLowerInvariant()}-{report.Period.Start:yyyy-MM-dd}.csv";
         await ShareFiles.ShareAsync(csv, name, "text/csv", title);
@@ -283,8 +317,9 @@ public sealed partial class ReportViewModel(ReportService reports, PaymentServic
         {
             var days = report.Days.Select((d, i) => new DayCell(Show.ShortWeekday(d), row.DailyCounts[i]?.ToString(CultureInfo.InvariantCulture) ?? "–")).ToList();
             var rate = row.RateVaries ? AppResources.Report_Varies : row.Rate is { } r ? Show.PerSaree(r) : AppResources.Entry_NoRate;
+            var looms = report.Looms.Count > 1 ? string.Join(" · ", row.Looms.Select(t => Show.Format(AppResources.Report_PerLoom, t.Loom.Name, t.Sarees))) : "";
             var (text, note, paid, canPay, canUndo) = lines.TryGetValue(row.EmployeeId, out var line) ? PaymentLine(line) : ("", "", false, false, false);
-            Cards.Add(new ReportCard(row.EmployeeId, row.Name, Show.Sarees(row.Sarees), rate, row.Earnings.ToString(), days, text, note, paid, canPay, canUndo, line?.Total.ToString() ?? ""));
+            Cards.Add(new ReportCard(row.EmployeeId, row.Name, Show.Sarees(row.Sarees), looms, rate, row.Earnings.ToString(), days, text, note, paid, canPay, canUndo, line?.Total.ToString() ?? ""));
         }
 
         IsEmpty = Cards.Count == 0;

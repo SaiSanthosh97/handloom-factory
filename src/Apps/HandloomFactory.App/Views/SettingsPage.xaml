@@ -18,6 +18,23 @@
                 </VerticalStackLayout>
             </Border>
 
+            <!-- Owner: looms, each with its own rate per worker (0.7.0, D22) -->
+            <Border Style="{StaticResource Card}" Padding="16" IsVisible="{Binding IsOwner}">
+                <VerticalStackLayout Spacing="8">
+                    <Label Text="{x:Static s:AppResources.Loom_Title}" FontFamily="OpenSansSemibold" />
+                    <Label Text="{x:Static s:AppResources.Loom_Explain}" Style="{StaticResource Subtle}" FontSize="14" />
+                    <VerticalStackLayout BindableLayout.ItemsSource="{Binding Looms}" Spacing="4">
+                        <BindableLayout.ItemTemplate>
+                            <DataTemplate x:DataType="vm:LoomItem">
+                                <Button Text="{Binding Text}" Style="{StaticResource OutlineButton}"
+                                        Command="{Binding OpenLoomCommand, Source={RelativeSource AncestorType={x:Type vm:SettingsViewModel}}, x:DataType=vm:SettingsViewModel}" CommandParameter="{Binding .}" />
+                            </DataTemplate>
+                        </BindableLayout.ItemTemplate>
+                    </VerticalStackLayout>
+                    <Button Text="{x:Static s:AppResources.Loom_Add}" Style="{StaticResource LinkButton}" Command="{Binding AddLoomCommand}" HorizontalOptions="Start" />
+                </VerticalStackLayout>
+            </Border>
+
             <!-- Owner: also weaves (0.6.0) -->
             <Border Style="{StaticResource Card}" Padding="16" IsVisible="{Binding IsOwner}">
                 <VerticalStackLayout Spacing="8">

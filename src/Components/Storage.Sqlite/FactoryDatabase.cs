@@ -152,6 +152,30 @@ internal static class Migrations
         """
         ALTER TABLE employee ADD COLUMN weaves INTEGER NOT NULL DEFAULT 0;
         """,
+
+        // 5 (v0.7.0): looms (D22). Rates and entries get a loom; everything that exists is "Loom 1", keeping its id.
+        // One entry per employee, loom and day: the UNIQUE rule changes, so production_entry is rebuilt.
+        """
+        CREATE TABLE loom (
+            id TEXT PRIMARY KEY, name TEXT NOT NULL, is_active INTEGER NOT NULL, sort_order INTEGER NOT NULL,
+            created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
+        INSERT INTO loom (id, name, is_active, sort_order, created_at, updated_at)
+            SELECT 'loom-1', 'Loom 1', 1, 1, created_at, created_at FROM factory LIMIT 1;
+
+        ALTER TABLE rate_change ADD COLUMN loom_id TEXT NOT NULL DEFAULT 'loom-1';
+        DROP INDEX ix_rate_change_employee;
+        CREATE INDEX ix_rate_change_employee ON rate_change (employee_id, loom_id, effective_from);
+
+        CREATE TABLE production_entry_v5 (
+            id TEXT PRIMARY KEY, employee_id TEXT NOT NULL REFERENCES employee(id), loom_id TEXT NOT NULL DEFAULT 'loom-1',
+            entry_date TEXT NOT NULL, saree_count INTEGER NOT NULL, entered_by INTEGER NOT NULL, created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL, UNIQUE (employee_id, loom_id, entry_date));
+        INSERT INTO production_entry_v5 (id, employee_id, loom_id, entry_date, saree_count, entered_by, created_at, updated_at)
+            SELECT id, employee_id, 'loom-1', entry_date, saree_count, entered_by, created_at, updated_at FROM production_entry;
+        DROP TABLE production_entry;
+        ALTER TABLE production_entry_v5 RENAME TO production_entry;
+        CREATE INDEX ix_production_entry_date ON production_entry (entry_date);
+        """,
     ];
 
     public static int Latest => Steps.Length;

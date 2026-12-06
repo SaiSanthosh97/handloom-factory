@@ -2,7 +2,7 @@
 
 > **Living document.** Every change to these requirements is recorded in [docs/CHANGES.md](docs/CHANGES.md) and every decision has an ID (D-xx) in [§ Decisions](#decisions).
 > Technical design: [docs/technical/README.md](docs/technical/README.md).
-> Last updated: 2026-11-23 (C-002: MVP releases, update alerts, full export/import).
+> Last updated: 2026-12-06 (C-011: looms with a rate per loom, Refresh button and screens that update by themselves).
 
 ## Objective
 
@@ -33,7 +33,7 @@ Uses **their own Android phone** (D3).
 Can:
 
 - Log in with a 4-digit PIN
-- Enter the sarees produced **today**
+- Enter the sarees produced **today**, **one number per loom** they weave on (D22)
 - Edit today's entry until the day ends (midnight)
 - View their own production history
 - View their own weekly earnings
@@ -61,8 +61,9 @@ Can:
 - Edit employee
 - Disable employee
 - Link an employee's phone (QR code) and re-link it (new phone or forgotten PIN)
-- Set the rate per saree for each employee
-- Update the rate per saree (from a chosen date, with history)
+- Add **looms** (any number), rename them, stop using them (D22)
+- Set the rate per saree for each employee **on each loom** they weave on
+- Update the rate per saree for a loom (from a chosen date, with history)
 - View all employee production
 - View weekly, monthly and yearly reports
 - View wage calculations
@@ -107,7 +108,9 @@ Employee Login: tap **Ramesh**, enter PIN `••••`
 
 Today's Sarees
 
-[ 3 ]
+Loom 1 · ₹500 per saree  [ 2 ]
+
+Loom 2 · ₹700 per saree  [ 3 ]
 
 Save
 
@@ -117,7 +120,7 @@ This Week (Sun 22 – Sat 28 Nov)
 
 12 Sarees
 
-₹6000 Earnings
+₹7000 Earnings
 
 ↓
 
@@ -188,6 +191,7 @@ Employee Dashboard:
 - This Month's Earnings
 - Last payment status
 - Sync status ("Sent to owner" / "Waiting for internet")
+- **Refresh** button (also pull down): send and fetch now (D23)
 
 Admin Dashboard:
 
@@ -199,12 +203,13 @@ Admin Dashboard:
 - Monthly Wage Liability
 - Pending payments
 - Last sync time per worker
+- "Last checked for new numbers" time, and a **Refresh** button (also pull down). The dashboard, day entry and reports update by themselves when a worker's numbers arrive; no need to log out and in again (D23)
 
 ---
 
 # Saree Entry Rules
 
-One entry per employee per day.
+One entry per employee **per loom** per day (D22). A worker who weaves on two looms types two numbers (e.g. Loom 1: 2, Loom 2: 3). A worker sees a box only for the looms they have a rate for.
 
 Employee can:
 
@@ -215,35 +220,35 @@ Admin can:
 
 - Create or edit any entry for any day (e.g. a forgotten day, or a worker without a smartphone)
 
-If the admin has edited an entry, the admin's value wins; later edits from the worker's phone for that day are ignored (D10).
+If the admin has edited an entry, the admin's value wins; later edits from the worker's phone for that loom and day are ignored (D10). The worker's other looms stay editable.
 
-A count of 0 is allowed. The maximum is 50 per day (guards against typing mistakes; configurable).
+A count of 0 is allowed. The maximum is 50 per loom per day (guards against typing mistakes; configurable).
 
 Example:
 
 Date: 2026-11-23
 Employee: Ramesh
-Sarees: 3
+Loom 1: 2 sarees, Loom 2: 3 sarees
 
 ---
 
 # Wage Calculation
 
-Every employee has their own rate per saree (D6). Rates have history: a change applies from a chosen date, and earlier days keep the old rate.
+Every employee has their own rate per saree **for each loom** they weave on (D6, D22). Rates have history: a change applies from a chosen date, and earlier days keep the old rate.
 
-Earnings for a day = sarees that day × the employee's rate in effect on that day.
+Earnings for a day = Σ over looms (sarees on that loom that day × the employee's rate for that loom on that day).
 
 Example:
 
 Ramesh
 
-Rate = ₹500 per saree
+Rate: Loom 1 = ₹500 per saree, Loom 2 = ₹700 per saree
 
-Week Total = 10 sarees
+Week: Loom 1 = 6 sarees, Loom 2 = 4 sarees
 
-Earnings = 10 × 500
+Earnings = 6 × 500 + 4 × 700
 
-Result = ₹5000
+Result = ₹5800
 
 The system calculates everything automatically. No manual calculations. Money is calculated in whole paise (no rounding drift).
 
@@ -267,8 +272,8 @@ The system calculates everything automatically. No manual calculations. Money is
 Show:
 
 - Employee Name
-- Sarees Produced (per day and total)
-- Rate (shows "varies" if the rate changed during the week)
+- Sarees Produced (per day and total; per loom when there are several looms)
+- Rate (shows "varies" if the rate changed during the week or differs between looms)
 - Earnings
 - Payment Status
 
@@ -323,7 +328,8 @@ The worker sees their own payment status on their phone.
 - **Owner is the hub.** Each worker has a **private encrypted channel** (topic + key) shared only between that worker's phone and the owner's phone.
   - Worker → owner: their daily entries.
   - Owner → worker: their profile, rates, corrected/added entries, payments.
-- Sync runs about every 15 minutes in the background, when the app opens, and right after saving.
+- Sync runs right after saving (about 3 seconds later), when the app opens, **every minute while the app is open**, about every 15 minutes in the background, and when **Refresh** is tapped (D23).
+- **How long until the other phone shows it:** a worker's Save reaches the relay within a few seconds. The owner's phone shows it within about **1 minute** if the app is open, at once after **Refresh**, and within about **15 minutes** if the app is closed (Android can delay background work longer in battery saver). The same holds from the owner's phone to a worker's phone.
 - The relay only ever sees encrypted data and forgets it after about 12 hours. A phone that was offline longer asks the other side to resend.
 - Linking a worker's phone: the owner shows a one-time QR code (valid 15 minutes) that carries the channel details.
 - Disabling a worker stops their channel; their history stays on the owner's phone.
@@ -436,10 +442,18 @@ tests/
 - CreatedAt
 - LinkedDevice (when the phone is linked)
 
+## Loom (D22)
+
+- Id (the first loom is `loom-1`, "Loom 1")
+- Name
+- IsActive (looms are never deleted, only "not in use")
+- Order
+
 ## RateChange (rate history)
 
 - Id
 - EmployeeId
+- LoomId
 - RatePerSaree
 - EffectiveFrom (date)
 - CreatedAt
@@ -448,6 +462,7 @@ tests/
 
 - Id
 - EmployeeId
+- LoomId
 - EntryDate
 - SareeCount
 - EnteredBy (Employee / Admin)
@@ -487,7 +502,8 @@ Commands:
 - CreateEmployee
 - UpdateEmployee
 - DisableEmployee
-- ChangeRate
+- ChangeRate (per loom)
+- AddLoom / RenameLoom / DisableLoom (and enable again)
 - LinkEmployeePhone / RelinkEmployeePhone
 - SaveProductionEntry (employee: today only; admin: any day)
 - MarkPaymentPaid
@@ -569,6 +585,7 @@ Each step is a release (its own version, tag, tests and docs). The owner tests a
 | **0.4.0** | CSV report export, audit log screen (Kannada cancelled, C-005). Released inside 0.5.0 (C-008) |
 | **0.5.0** | ntfy push notifications, background update notification, polish from feedback. Includes 0.4.0 (C-009) |
 | **0.6.0** | Owner feedback: owner also weaves (D20), edit factory and owner names, "Forgot PIN?" for the owner, start over on this phone (D21) (C-010) |
+| **0.7.0** | Owner feedback: looms with a rate per worker and loom, a count per loom on day entry and on the worker's phone (D22); Refresh button and screens that update by themselves after sync (D23) (C-011) |
 
 ---
 
@@ -608,7 +625,7 @@ Important:
 | D3 | Each worker uses their own phone; worker session lasts 30 days. Owner app re-asks the PIN after 5 min in background. | Owner's answer; the owner phone holds everyone's wages. |
 | D4 | Offline first: save on phone, sync automatically later. | Factory may not have internet. |
 | D5 | Owner phone is the hub; one private encrypted channel per worker. Worker phones hold only their own data. | Workers must not see each other's wages. |
-| D6 | Rate is per employee, with rate history (effective-from date). | Owner's answer; past earnings must not change when a rate changes. |
+| D6 | Rate is per employee, with rate history (effective-from date). Since D22: per employee **and loom**. | Owner's answer; past earnings must not change when a rate changes. |
 | D7 | Pay period Sunday–Saturday, paid Saturday end of day; Sunday work goes into the following Saturday's payment. | Owner's answer. |
 | D8 | ~~English + Kannada.~~ English only (C-005). | Owner cancelled Kannada. |
 | D9 | Only the admin can add or change past days. | Owner's answer. |
@@ -624,3 +641,5 @@ Important:
 | D19 | Minimum Android 6.0 (API 23); the APK contains 64-bit and 32-bit ARM code. | Owner asked whether 2016 phones work. Most 2016 phones run Android 6/7, often 32-bit. Android 5 lacks the Keystore encryption key the database needs. |
 | D20 | **The owner can also weave** (Settings → "I also weave sarees", with their own rate). They are then counted in day entry, reports and payments like any worker, but keep one login (the owner's PIN) and all owner rights. The owner can't be disabled and no phone can be linked to the owner's record. One phone is still either the owner's phone or a worker's phone (no account switching). | Owner: "One user can be a owner and worker". Chosen over switching accounts on one phone (C-010). |
 | D21 | The owner can **edit the factory name and their own name** (Settings), and any phone can **start over** (Settings → "Start over on this phone": erase everything after a warning and the PIN, back to the first screen with "I'm a worker"). | Owner set up a test factory with a random name and could not change it or get to "I'm a worker" (C-010). |
+| D22 | **Looms** (0.7.0). The owner keeps a list of looms in Settings (any number; rename; "stop using" keeps history; one must stay in use). Each worker has a **rate per saree per loom**, with history; the owner sets it on the worker's page (also how a worker starts on another loom). The day's count is entered **per loom** (owner's day screen and worker's phone); one entry per worker, loom and day. Pay = Σ count × that loom's rate. Everything from before 0.7.0 becomes "Loom 1" and keeps its record id, so data, exports and phones on 0.6.0 still match. | Owner: "We have classified two or more looms rate … add any number of looms … worker also need to enter count based on loom". Q&A: "each worker, rate per loom" chosen over "one rate per loom for everyone", because rates were per worker before (D6). |
+| D23 | **Screens update by themselves** when sync brings new data (owner dashboard, day entry unless numbers are being typed, reports; worker home), and there is a **Refresh** button (and pull-down) that syncs at once. The owner's dashboard shows when it last checked. The 1-minute check while the app is open stays (ntfy.sh limits how often a phone may ask). | Owner: "Give refresh button … we need to logout and login again to see updates". Cause: the owner's screens reloaded only when opened, not after a sync. |

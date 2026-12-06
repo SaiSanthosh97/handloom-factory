@@ -50,6 +50,7 @@ public static class MauiProgram
         services.AddSingleton<DataService>();
         services.AddSingleton<WorkerService>();
         services.AddSingleton<AuditService>();
+        services.AddSingleton<LoomService>();
 
         // Sync (0.3.0): the engine writes to the inner store (records from other phones are not echoed back).
         services.AddSingleton<IRelayFactory>(sp => new NtfyRelayFactory(sp.GetRequiredService<HttpClient>(), "HandloomFactory"));

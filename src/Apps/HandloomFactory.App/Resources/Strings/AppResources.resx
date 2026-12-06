@@ -310,4 +310,34 @@ Or, to erase this phone and start over: Android Settings → Apps → Handloom F
   <data name="Audit_FactoryUpdated" xml:space="preserve"><value>Factory name changed</value></data>
   <data name="Audit_OwnerWeaves" xml:space="preserve"><value>Owner weaving turned on/off</value></data>
   <data name="Audit_PinReset" xml:space="preserve"><value>Forgotten PIN reset</value></data>
+  <data name="Refresh" xml:space="preserve"><value>Refresh</value></data>
+  <data name="Refresh_UpToDate" xml:space="preserve"><value>Up to date</value></data>
+  <data name="Refresh_Received" xml:space="preserve"><value>Up to date: {0} new message(s) received</value></data>
+  <data name="Refresh_Offline" xml:space="preserve"><value>No internet: showing what is on this phone</value></data>
+  <data name="Home_LastSync" xml:space="preserve"><value>Last checked for new numbers: {0}</value></data>
+  <data name="Home_LastSyncNever" xml:space="preserve"><value>Not checked for new numbers yet</value></data>
+  <data name="Loom_Title" xml:space="preserve"><value>Looms</value></data>
+  <data name="Loom_Explain" xml:space="preserve"><value>Each loom can pay a different rate per saree. Set each worker's rate per loom on their page in Workers. Workers then type a number for each loom.</value></data>
+  <data name="Loom_Add" xml:space="preserve"><value>Add a loom</value></data>
+  <data name="Loom_Name" xml:space="preserve"><value>Name of the loom</value></data>
+  <data name="Loom_Added" xml:space="preserve"><value>Loom added</value></data>
+  <data name="Loom_Rename" xml:space="preserve"><value>Rename</value></data>
+  <data name="Loom_Disable" xml:space="preserve"><value>Stop using (keeps history)</value></data>
+  <data name="Loom_Enable" xml:space="preserve"><value>Use again</value></data>
+  <data name="Loom_Disabled" xml:space="preserve"><value>not in use</value></data>
+  <data name="Loom_RateItem" xml:space="preserve"><value>{0}: {1} per saree</value></data>
+  <data name="Worker_LoomRates" xml:space="preserve"><value>Rate per saree on each loom (₹)</value></data>
+  <data name="Worker_LoomRatesHint" xml:space="preserve"><value>Leave a loom empty if this worker doesn't weave on it. You can add a loom later with "Change rate".</value></data>
+  <data name="Worker_RateLoomFromItem" xml:space="preserve"><value>{0}: {1} per saree from {2}</value></data>
+  <data name="Worker_RateLoom" xml:space="preserve"><value>Loom</value></data>
+  <data name="Worker_ChangeRateHint" xml:space="preserve"><value>Also use this to start a worker on another loom.</value></data>
+  <data name="WorkerHome_LoomLocked" xml:space="preserve"><value>set by the owner</value></data>
+  <data name="WorkerHome_NoLoom" xml:space="preserve"><value>The owner has not set your rate yet.</value></data>
+  <data name="Report_PerLoom" xml:space="preserve"><value>{0}: {1}</value></data>
+  <data name="Csv_LoomSarees" xml:space="preserve"><value>{0} sarees</value></data>
+  <data name="Error_LoomNameTaken" xml:space="preserve"><value>There is already a loom with this name.</value></data>
+  <data name="Error_LastActiveLoom" xml:space="preserve"><value>At least one loom must stay in use.</value></data>
+  <data name="Error_NoLoomRate" xml:space="preserve"><value>Please type a rate for at least one loom.</value></data>
+  <data name="Audit_LoomAdded" xml:space="preserve"><value>Loom added</value></data>
+  <data name="Audit_LoomUpdated" xml:space="preserve"><value>Loom changed</value></data>
 </root>

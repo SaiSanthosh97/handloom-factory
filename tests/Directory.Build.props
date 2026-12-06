@@ -15,4 +15,10 @@
     <PackageReference Include="xunit.runner.visualstudio" />
     <Using Include="Xunit" />
   </ItemGroup>
+
+  <!-- "First loom" shorthands for tests that use the use cases (D22). -->
+  <ItemGroup Condition="'$(MSBuildProjectName)' == 'Core.Workflow.Tests' Or '$(MSBuildProjectName)' == 'Core.Sync.Tests'">
+    <Compile Include="$(MSBuildThisFileDirectory)Shared/FirstLoom.cs" Link="Shared/FirstLoom.cs" />
+    <Using Include="HandloomFactory.Tests" />
+  </ItemGroup>
 </Project>

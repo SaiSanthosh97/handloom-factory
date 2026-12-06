@@ -6,7 +6,10 @@ using HandloomFactory.Core.Workflow;
 
 namespace HandloomFactory.App.ViewModels;
 
-/// <summary>The owner's dashboard: today, this pay week, this month, who hasn't been entered yet, update banner.</summary>
+/// <summary>
+/// The owner's dashboard: today, this pay week, this month, who hasn't been entered yet, update banner. Reloads by
+/// itself when workers' numbers arrive, and has a Refresh button (0.7.0).
+/// </summary>
 public sealed partial class HomeViewModel : ObservableObject
 {
     private readonly AppHost _host;
@@ -15,9 +18,10 @@ public sealed partial class HomeViewModel : ObservableObject
     private readonly Dialogs _dialogs;
     private readonly PaymentService _payments;
     private readonly ReportViewModel _reportPage;
+    private readonly SyncScheduler _scheduler;
     private DateOnly? _oldestDue;
 
-    public HomeViewModel(AppHost host, ReportService reports, UpdateService updates, Dialogs dialogs, PaymentService payments, ReportViewModel reportPage)
+    public HomeViewModel(AppHost host, ReportService reports, UpdateService updates, Dialogs dialogs, PaymentService payments, ReportViewModel reportPage, SyncScheduler scheduler)
     {
         _host = host;
         _reports = reports;
@@ -25,8 +29,45 @@ public sealed partial class HomeViewModel : ObservableObject
         _dialogs = dialogs;
         _payments = payments;
         _reportPage = reportPage;
+        _scheduler = scheduler;
         updates.Changed += () => MainThread.BeginInvokeOnMainThread(RefreshUpdateBanner);
+
+        // Before 0.7.0 the dashboard only reloaded when its tab appeared, so a worker's numbers showed only after
+        // logging out and in again. Now every sync that brought something reloads it.
+        scheduler.Synced += report =>
+        {
+            ShowLastSync();
+            if (report.Received > 0 && _host.Session.IsAdmin)
+            {
+                _ = LoadAsync();
+            }
+        };
     }
+
+    [ObservableProperty]
+    public partial string LastSyncText { get; set; } = "";
+
+    [ObservableProperty]
+    public partial bool IsRefreshing { get; set; }
+
+    /// <summary>Refresh button and pull-down: fetch workers' numbers now and reload.</summary>
+    [RelayCommand]
+    private async Task RefreshAsync()
+    {
+        try
+        {
+            await _scheduler.RefreshAsync();
+            await LoadAsync();
+        }
+        finally
+        {
+            IsRefreshing = false;
+        }
+    }
+
+    private void ShowLastSync() => LastSyncText = _scheduler.LastRun is { } at
+        ? Show.Format(AppResources.Home_LastSync, at.ToLocalTime().ToString("HH:mm", System.Globalization.CultureInfo.CurrentCulture))
+        : AppResources.Home_LastSyncNever;
 
     [ObservableProperty]
     public partial string Greeting { get; set; } = "";
@@ -79,6 +120,7 @@ public sealed partial class HomeViewModel : ObservableObject
     public async Task LoadAsync()
     {
         RefreshUpdateBanner();
+        ShowLastSync();
         var result = await _reports.DashboardAsync();
         if (!result.Ok)
         {

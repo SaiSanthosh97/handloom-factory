@@ -42,7 +42,8 @@ public sealed class DataService(WorkflowContext context)
             await store.GetRateChangesAsync(cancellationToken),
             await store.GetEntriesAsync(AllTime, null, cancellationToken),
             await store.GetPaymentsAsync(null, cancellationToken),
-            (await store.GetAuditAsync(int.MaxValue, cancellationToken)).Reverse().ToList());
+            (await store.GetAuditAsync(int.MaxValue, cancellationToken)).Reverse().ToList(),
+            await context.LoomsAsync(cancellationToken));
         return Result.Success(FactoryDataFile.Write(data));
     }
 

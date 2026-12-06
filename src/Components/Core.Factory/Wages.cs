@@ -3,22 +3,30 @@ using HandloomFactory.Core.Common;
 namespace HandloomFactory.Core.Factory;
 
 /// <summary>
-/// Every employee's rate history, answering "what did one saree pay on this day?" (D6). A rate change applies
-/// from its date on; earlier days keep the earlier rate, so changing a rate never changes past earnings.
+/// Every employee's rate history per loom, answering "what did one saree on this loom pay on this day?" (D6, D22). A
+/// rate change applies from its date on; earlier days keep the earlier rate, so changing a rate never changes past
+/// earnings.
 /// </summary>
 public sealed class RateBook
 {
+    private readonly Dictionary<(string Employee, string Loom), RateChange[]> _byEmployeeLoom;
     private readonly Dictionary<string, RateChange[]> _byEmployee;
 
-    public RateBook(IEnumerable<RateChange> changes) =>
-        _byEmployee = changes
-            .GroupBy(c => c.EmployeeId)
-            .ToDictionary(g => g.Key, g => g.OrderBy(c => c.EffectiveFrom).ToArray());
-
-    /// <returns>The rate in effect on the day, or null when the employee had no rate yet.</returns>
-    public Money? RateOn(string employeeId, DateOnly day)
+    public RateBook(IEnumerable<RateChange> changes)
     {
-        if (!_byEmployee.TryGetValue(employeeId, out var changes))
+        var all = changes.ToList();
+        _byEmployeeLoom = all
+            .GroupBy(c => (c.EmployeeId, c.LoomId))
+            .ToDictionary(g => g.Key, g => g.OrderBy(c => c.EffectiveFrom).ToArray());
+        _byEmployee = all
+            .GroupBy(c => c.EmployeeId)
+            .ToDictionary(g => g.Key, g => g.OrderBy(c => c.LoomId == Loom.DefaultId ? 0 : 1).ThenBy(c => c.LoomId).ThenBy(c => c.EffectiveFrom).ToArray());
+    }
+
+    /// <returns>The rate in effect on the day for that loom, or null when the employee had no rate for it yet.</returns>
+    public Money? RateOn(string employeeId, string loomId, DateOnly day)
+    {
+        if (!_byEmployeeLoom.TryGetValue((employeeId, loomId), out var changes))
         {
             return null;
         }
@@ -37,27 +45,38 @@ public sealed class RateBook
         return rate;
     }
 
-    /// <summary>The rate today or the latest one set (including one that starts in the future).</summary>
-    public Money? CurrentRate(string employeeId, DateOnly today) =>
-        RateOn(employeeId, today) ?? (_byEmployee.TryGetValue(employeeId, out var c) && c.Length > 0 ? c[0].Rate : null);
+    /// <summary>The loom's rate today or the first one set (when it only starts in the future).</summary>
+    public Money? CurrentRate(string employeeId, string loomId, DateOnly today) =>
+        RateOn(employeeId, loomId, today) ?? (_byEmployeeLoom.TryGetValue((employeeId, loomId), out var c) && c.Length > 0 ? c[0].Rate : null);
 
+    /// <summary>The looms the employee has (or will have) a rate for: the first loom first (screens sort by <see cref="Loom.Order"/>).</summary>
+    public IReadOnlyList<string> LoomsOf(string employeeId) =>
+        History(employeeId).Select(c => c.LoomId).Distinct().ToList();
+
+    /// <summary>Whether any loom pays the employee on the day (i.e. they can be entered for it).</summary>
+    public bool HasRateOn(string employeeId, DateOnly day) => LoomsOf(employeeId).Any(l => RateOn(employeeId, l, day) is not null);
+
+    /// <summary>Every rate change of the employee, all looms (first loom first, then by loom and date).</summary>
     public IReadOnlyList<RateChange> History(string employeeId) =>
         _byEmployee.TryGetValue(employeeId, out var changes) ? changes : [];
 
-    /// <summary>The distinct rates that applied on the days in the range (for a report's "Rate" column).</summary>
+    /// <summary>The distinct rates that applied on the days in the range, over all looms (for a report's "Rate" column).</summary>
     public IReadOnlyList<Money> RatesIn(string employeeId, DateRange range)
     {
         var rates = new List<Money>();
-        if (RateOn(employeeId, range.Start) is { } first)
+        foreach (var loom in LoomsOf(employeeId))
         {
-            rates.Add(first);
-        }
-
-        foreach (var change in History(employeeId))
-        {
-            if (change.EffectiveFrom > range.Start && change.EffectiveFrom <= range.End && !rates.Contains(change.Rate))
+            if (RateOn(employeeId, loom, range.Start) is { } first && !rates.Contains(first))
             {
-                rates.Add(change.Rate);
+                rates.Add(first);
+            }
+
+            foreach (var change in _byEmployeeLoom[(employeeId, loom)])
+            {
+                if (change.EffectiveFrom > range.Start && change.EffectiveFrom <= range.End && !rates.Contains(change.Rate))
+                {
+                    rates.Add(change.Rate);
+                }
             }
         }
 
@@ -75,13 +94,13 @@ public sealed record EarningsSummary(string EmployeeId, int Sarees, Money Earnin
 }
 
 /// <summary>
-/// The wage rule: earnings for a day = sarees that day × the employee's rate on that day. Everything is computed,
-/// never typed (no manual calculations).
+/// The wage rule: earnings for a day = Σ over looms (sarees on that loom × the employee's rate for that loom on that
+/// day). Everything is computed, never typed (no manual calculations).
 /// </summary>
 public static class WageCalculator
 {
     public static Money EarningsFor(ProductionEntry entry, RateBook rates) =>
-        (rates.RateOn(entry.EmployeeId, entry.Date) ?? Money.Zero) * entry.SareeCount;
+        (rates.RateOn(entry.EmployeeId, entry.LoomId, entry.Date) ?? Money.Zero) * entry.SareeCount;
 
     /// <summary>One summary per employee that has entries in the range.</summary>
     public static IReadOnlyDictionary<string, EarningsSummary> Summarize(IEnumerable<ProductionEntry> entries, RateBook rates, DateRange range)
@@ -109,9 +128,10 @@ public static class WageCalculator
             : new EarningsSummary(employeeId, 0, Money.Zero, rates.RatesIn(employeeId, range));
 }
 
-/// <summary>Who may enter which day (§ Saree Entry Rules).</summary>
+/// <summary>Who may enter which day (§ Saree Entry Rules). Checked for each loom's count separately.</summary>
 public static class EntryRules
 {
+    /// <param name="rateOnDate">The employee's rate for the loom being entered, on that date.</param>
     /// <returns><see cref="ErrorCode.None"/> when allowed.</returns>
     public static ErrorCode Check(Role actor, DateOnly date, int count, DateOnly today, int maxPerDay, Money? rateOnDate)
     {

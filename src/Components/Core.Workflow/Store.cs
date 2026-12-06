@@ -17,6 +17,8 @@ public sealed class ChangeSet
 
     public List<Employee> Employees { get; } = [];
 
+    public List<Loom> Looms { get; } = [];
+
     public List<RateChange> Rates { get; } = [];
 
     public List<ProductionEntry> Entries { get; } = [];
@@ -41,6 +43,9 @@ public interface IFactoryStore
     Task<FactoryInfo?> GetFactoryAsync(CancellationToken cancellationToken = default);
 
     Task<IReadOnlyList<Employee>> GetEmployeesAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>All looms, active and disabled, in their <see cref="Loom.Order"/>.</summary>
+    Task<IReadOnlyList<Loom>> GetLoomsAsync(CancellationToken cancellationToken = default);
 
     Task<IReadOnlyList<RateChange>> GetRateChangesAsync(CancellationToken cancellationToken = default);
 

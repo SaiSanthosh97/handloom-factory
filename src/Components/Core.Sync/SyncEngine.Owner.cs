@@ -214,6 +214,7 @@ public sealed partial class SyncEngine
             Record(RecordTypes.Employee, worker),
             Record(RecordTypes.Settings, new SharedSettings(await store.GetSettingAsync(SyncSettings.NotifyTopic, cancellationToken))),
         };
+        records.AddRange((await data.GetLoomsAsync(cancellationToken)).Select(l => Record(RecordTypes.Loom, l)));
         records.AddRange((await data.GetRateChangesAsync(cancellationToken)).Where(r => r.EmployeeId == id).Select(r => Record(RecordTypes.Rate, r)));
         records.AddRange((await data.GetEntriesAsync(new DateRange(since, DateOnly.MaxValue), id, cancellationToken)).Select(e => Record(RecordTypes.Entry, e)));
         records.AddRange((await data.GetPaymentsAsync(id, cancellationToken)).Where(p => p.WeekEnd >= since).Select(p => Record(RecordTypes.Payment, p)));
@@ -223,8 +224,9 @@ public sealed partial class SyncEngine
 
     /// <summary>
     /// Entries from a worker's phone. Accepted only if (D9, D10): it is the worker's own entry, entered by the worker,
-    /// for the day it was typed on (factory time zone; a late upload is fine), within the daily limit, and the owner
-    /// hasn't set that day already. Anything else is ignored.
+    /// for the day it was typed on (factory time zone; a late upload is fine), within the daily limit, on a known loom,
+    /// and the owner hasn't set that loom and day already. Anything else is ignored. An entry from a phone on an older
+    /// version has no loom: it is the first loom's (D22).
     /// </summary>
     private async Task ApplyFromWorkerAsync(string workerId, List<SyncRecord> records, CancellationToken cancellationToken)
     {
@@ -236,6 +238,7 @@ public sealed partial class SyncEngine
 
         var zone = FactoryTime.FindZone(factory.TimeZoneId);
         var worker = (await data.GetEmployeesAsync(cancellationToken)).FirstOrDefault(e => e.Id == workerId);
+        var looms = (await data.GetLoomsAsync(cancellationToken)).ToDictionary(l => l.Id);
         var changes = new ChangeSet();
         foreach (var record in records.Where(r => r.Type == RecordTypes.Entry))
         {
@@ -247,17 +250,26 @@ public sealed partial class SyncEngine
                 continue;
             }
 
-            var existing = (await data.GetEntriesAsync(new DateRange(entry.Date, entry.Date), workerId, cancellationToken)).FirstOrDefault();
+            entry = entry with { LoomId = entry.LoomId ?? Loom.DefaultId }; // a record from a phone on an older version
+            if (!looms.TryGetValue(entry.LoomId, out var loom))
+            {
+                continue;
+            }
+
+            var id = ProductionEntry.IdFor(workerId, entry.LoomId, entry.Date);
+            var existing = changes.Entries.FirstOrDefault(e => e.Id == id)
+                ?? (await data.GetEntriesAsync(new DateRange(entry.Date, entry.Date), workerId, cancellationToken)).FirstOrDefault(e => e.Id == id);
             if (existing is not null && (existing.EnteredBy == EnteredBy.Admin || existing.UpdatedAt >= entry.UpdatedAt))
             {
                 continue;
             }
 
-            var accepted = entry with { Id = ProductionEntry.IdFor(workerId, entry.Date) };
+            var accepted = entry with { Id = id };
+            changes.Entries.RemoveAll(e => e.Id == id);
             changes.Entries.Add(accepted);
             changes.Audit.Add(new AuditEntry(Ids.New(), clock.UtcNow, workerId, AuditActions.EntrySaved, "Entry", accepted.Id,
-                existing is null ? null : $"{worker?.FullName} {existing.Date:yyyy-MM-dd}: {existing.SareeCount}",
-                $"{worker?.FullName} {entry.Date:yyyy-MM-dd}: {entry.SareeCount} (from worker's phone)"));
+                existing is null ? null : $"{worker?.FullName} {existing.Date:yyyy-MM-dd} {loom.Name}: {existing.SareeCount}",
+                $"{worker?.FullName} {entry.Date:yyyy-MM-dd} {loom.Name}: {entry.SareeCount} (from worker's phone)"));
         }
 
         if (changes.Entries.Count > 0)

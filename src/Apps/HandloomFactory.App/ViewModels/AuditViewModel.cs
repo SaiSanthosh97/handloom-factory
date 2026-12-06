@@ -70,6 +70,8 @@ public sealed partial class AuditViewModel(AuditService audit) : ObservableObjec
         AuditActions.FactoryUpdated => AppResources.Audit_FactoryUpdated,
         AuditActions.OwnerWeaves => AppResources.Audit_OwnerWeaves,
         AuditActions.PinReset => AppResources.Audit_PinReset,
+        AuditActions.LoomAdded => AppResources.Audit_LoomAdded,
+        AuditActions.LoomUpdated => AppResources.Audit_LoomUpdated,
         _ => action,
     };
 

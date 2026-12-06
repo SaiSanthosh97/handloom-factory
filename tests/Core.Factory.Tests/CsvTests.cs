@@ -20,7 +20,7 @@ public class CsvTests
             new ProductionEntry("e1", "a", new DateOnly(2026, 11, 23), 3, EnteredBy.Admin, T0, T0),
             new ProductionEntry("e2", "b", new DateOnly(2026, 11, 24), 2, EnteredBy.Admin, T0, T0),
         };
-        return (ReportBuilder.Period(Periods.PayWeek(new DateOnly(2026, 11, 23)), [ramesh, suma], rates, entries), ramesh);
+        return (ReportBuilder.Period(Periods.PayWeek(new DateOnly(2026, 11, 23)), [ramesh, suma], [Loom.Default(T0)], rates, entries), ramesh);
     }
 
     [Fact]

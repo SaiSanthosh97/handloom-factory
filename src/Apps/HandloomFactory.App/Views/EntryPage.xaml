@@ -6,6 +6,9 @@
              x:Class="HandloomFactory.App.Views.EntryPage"
              x:DataType="vm:EntryViewModel"
              Title="{x:Static s:AppResources.Entry_Title}">
+    <ContentPage.ToolbarItems>
+        <ToolbarItem Text="{x:Static s:AppResources.Refresh}" Command="{Binding RefreshCommand}" />
+    </ContentPage.ToolbarItems>
     <Grid RowDefinitions="Auto,*,Auto">
 
         <!-- Day: ◀ date ▶ (no future days) -->
@@ -20,7 +23,7 @@
             <Label Text="{x:Static s:AppResources.Entry_Hint}" Style="{StaticResource Subtle}" FontSize="14" IsVisible="{Binding HasRows}" />
         </VerticalStackLayout>
 
-        <!-- One row per worker: name, rate, big number box -->
+        <!-- One card per worker: name, then a big number box per loom they weave on (D22) -->
         <ScrollView Grid.Row="1">
             <VerticalStackLayout Padding="16,4" Spacing="8">
                 <Label Text="{x:Static s:AppResources.Entry_NoWorkers}" IsVisible="{Binding HasRows, Converter={StaticResource Not}}" Margin="0,24" />
@@ -28,14 +31,20 @@
                     <BindableLayout.ItemTemplate>
                         <DataTemplate x:DataType="vm:EntryRow">
                             <Border Style="{StaticResource Card}" Padding="12,8">
-                                <Grid ColumnDefinitions="*,110" ColumnSpacing="12">
-                                    <VerticalStackLayout Grid.Column="0" VerticalOptions="Center">
-                                        <Label Text="{Binding Name}" FontFamily="OpenSansSemibold" FontSize="20" />
-                                        <Label Text="{Binding Note}" Style="{StaticResource Subtle}" FontSize="14" />
+                                <VerticalStackLayout Spacing="4">
+                                    <Label Text="{Binding Name}" FontFamily="OpenSansSemibold" FontSize="20" />
+                                    <Label Text="{Binding Note}" Style="{StaticResource Subtle}" FontSize="14" IsVisible="{Binding HasNote}" />
+                                    <VerticalStackLayout BindableLayout.ItemsSource="{Binding Cells}" Spacing="4">
+                                        <BindableLayout.ItemTemplate>
+                                            <DataTemplate x:DataType="vm:EntryCell">
+                                                <Grid ColumnDefinitions="*,110" ColumnSpacing="12">
+                                                    <Label Grid.Column="0" Text="{Binding Note}" Style="{StaticResource Subtle}" FontSize="14" VerticalOptions="Center" />
+                                                    <Entry Grid.Column="1" Text="{Binding Text}" Keyboard="Numeric" MaxLength="3" FontSize="30" HorizontalTextAlignment="Center" />
+                                                </Grid>
+                                            </DataTemplate>
+                                        </BindableLayout.ItemTemplate>
                                     </VerticalStackLayout>
-                                    <Entry Grid.Column="1" Text="{Binding Text}" Keyboard="Numeric" MaxLength="3" FontSize="30"
-                                           HorizontalTextAlignment="Center" IsEnabled="{Binding HasRate}" />
-                                </Grid>
+                                </VerticalStackLayout>
                             </Border>
                         </DataTemplate>
                     </BindableLayout.ItemTemplate>
