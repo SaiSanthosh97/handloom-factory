@@ -20,7 +20,8 @@ public static class MauiProgram
             {
                 fonts.AddFont("OpenSans-Regular.ttf", "OpenSansRegular");
                 fonts.AddFont("OpenSans-Semibold.ttf", "OpenSansSemibold");
-            });
+            })
+            .ConfigureMauiHandlers(handlers => handlers.AddHandler<QrCamera, QrCameraHandler>());
 
 #if DEBUG
         builder.Logging.AddDebug();
@@ -65,6 +66,14 @@ public static class MauiProgram
             };
         });
         services.AddSingleton<SyncScheduler>();
+        services.AddSingleton<ISyncStore>(sp =>
+        {
+            var host = sp.GetRequiredService<AppHost>();
+            host.Open();
+            return host.SyncStore;
+        });
+        services.AddSingleton(sp => new OwnerBackup(sp.GetRequiredService<DataService>(), sp.GetRequiredService<ISyncStore>(), sp.GetRequiredService<SyncEngine>(), sp.GetRequiredService<AppHost>().Clock));
+        services.AddSingleton<BackupFlow>();
 
         // Screens: tabs are singletons (they keep their place); pushed and start pages are fresh each time.
         services.AddTransient<StartViewModel>();

@@ -129,7 +129,7 @@ public sealed partial class LinkPhoneViewModel(SyncEngine sync, SyncScheduler sc
 }
 
 /// <summary>
-/// Worker: link this phone to the owner's by scanning the QR code (camera photo, read on the phone) or pasting the
+/// Worker: link this phone to the owner's by scanning the QR code (live, no photo) or pasting the
 /// code from WhatsApp; then wait until the owner's phone confirms and sends the worker's data.
 /// </summary>
 public sealed partial class JoinViewModel(SyncEngine sync, SyncScheduler scheduler, Dialogs dialogs, IServiceProvider services) : ObservableObject
@@ -158,23 +158,10 @@ public sealed partial class JoinViewModel(SyncEngine sync, SyncScheduler schedul
     {
         try
         {
-            if (await MediaPicker.Default.CapturePhotoAsync() is not { } photo)
+            if (await Views.ScanPage.ScanAsync(text => Invite.TryParse(text) is not null) is { } code)
             {
-                return;
+                await UseAsync(code);
             }
-
-            await using var stream = await photo.OpenReadAsync();
-            using var buffer = new MemoryStream();
-            await stream.CopyToAsync(buffer);
-            var texts = await Device.Vision.QrReader.ReadAsync(buffer.ToArray());
-            var code = texts.FirstOrDefault(t => Invite.TryParse(t) is not null);
-            if (code is null)
-            {
-                await dialogs.AlertAsync(AppResources.Join_Title, AppResources.Join_NoQr);
-                return;
-            }
-
-            await UseAsync(code);
         }
         catch (PermissionException)
         {

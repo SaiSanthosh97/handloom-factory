@@ -17,6 +17,7 @@ public sealed class SyncScheduler
     private readonly AppHost _host;
     private CancellationTokenSource? _soon;
     private IDispatcherTimer? _timer;
+    private volatile bool _onScreen;
 
     public SyncScheduler(IServiceProvider services, AppHost host)
     {
@@ -40,6 +41,7 @@ public sealed class SyncScheduler
     /// <summary>Starts the foreground timer and the background job.</summary>
     public void Start()
     {
+        _onScreen = true;
         BackgroundWork.SetEnabled(true);
 
         _timer ??= Application.Current?.Dispatcher.CreateTimer();
@@ -52,7 +54,11 @@ public sealed class SyncScheduler
         }
     }
 
-    public void Stop() => _timer?.Stop();
+    public void Stop()
+    {
+        _onScreen = false;
+        _timer?.Stop();
+    }
 
     public void SyncSoon(TimeSpan delay)
     {
@@ -78,6 +84,19 @@ public sealed class SyncScheduler
         {
             report = await Engine.SyncAllAsync(cancellationToken);
             await Engine.SendWeeklyNoticeIfDueAsync(cancellationToken); // owner phone, Saturday evening, once
+            if (await Engine.TakeWeeklyNewsIfDueAsync(cancellationToken) is { } weekly)
+            {
+                NewsNotifier.Show(weekly);
+            }
+
+            if (!_onScreen)
+            {
+                foreach (var news in report.News)
+                {
+                    NewsNotifier.Show(news); // with the app open, the screen itself shows the new numbers
+                }
+            }
+
             await _services.GetRequiredService<UpdateNotifier>().CheckInBackgroundAsync(cancellationToken);
         }
         catch (OperationCanceledException)

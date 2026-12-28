@@ -26,21 +26,23 @@ Requirements: [requirements.md](requirements.md) · Change log: [docs/CHANGES.md
 | 0.5.0 | Includes 0.4.0. CSV export of every report (opens in Excel, share by WhatsApp), change history screen (Settings), optional owner notifications through the ntfy app (worker submitted, weekly payments ready, test), Android notification when a new app version is out |
 | 0.6.0 | Owner can also weave (Settings → "I also weave sarees"), edit the factory name and your name, "Forgot PIN?" on the login screen (unlock with the phone's screen lock), "Start over on this phone" (back to the first screen with "I'm a worker") |
 | 0.7.0 | Looms: add any number in Settings, a rate per worker per loom, a number per loom on day entry and on the worker's phone, sarees per loom in reports and CSV; Refresh button, and screens that update by themselves when a worker's numbers arrive |
+| 0.8.0 | Password-protected backup that keeps workers' phones linked, notifications by the app itself (sarees submitted, wages ready, paid, corrected), live QR scanning |
 
 ## Components
 
 | Component | What it does |
 |---|---|
 | [`Core.Common`](src/Components/Core.Common) | Clock, factory time zone, ids, `Money` (paise), pay-week periods, results and error codes |
-| [`Core.Security`](src/Components/Core.Security) | 4-digit PIN hashing (PBKDF2) and lockout; database key wrapping |
+| [`Core.Security`](src/Components/Core.Security) | 4-digit PIN hashing (PBKDF2) and lockout; database key wrapping; backup password |
 | [`Core.Factory`](src/Components/Core.Factory) | Domain: factory, employees, rate history, production entries, audit, wage calculation, entry rules |
 | [`Core.Reports`](src/Components/Core.Reports) | Dashboard figures and weekly, monthly and yearly reports |
 | [`Core.Workflow`](src/Components/Core.Workflow) | Use cases: setup, login, workers, rates, daily entry, reports (role checks, validation, audit) |
 | [`Storage.Sqlite`](src/Components/Storage.Sqlite) | Encrypted SQLite database (SQLite3 Multiple Ciphers), migrations, the factory store |
 | [`Core.Relay`](src/Components/Core.Relay) | ntfy.sh client (publish, poll, push notification) |
-| [`Core.Sync`](src/Components/Core.Sync) | Owner-hub sync: private encrypted channel per worker, QR linking with key exchange, outbox, conflict rules |
+| [`Core.Sync`](src/Components/Core.Sync) | Owner-hub sync: private encrypted channel per worker, QR linking with key exchange, outbox, conflict rules, the password-protected backup, news for notifications |
 | [`Device.BackgroundWork`](src/Components/Device.BackgroundWork) | Android background job about every 15 minutes |
-| [`Device.Vision`](src/Components/Device.Vision) | Reads the link QR code from a photo (ML Kit, on the phone) |
+| [`Device.Vision`](src/Components/Device.Vision) | Reads the link QR code live from the camera (ML Kit, on the phone) |
+| [`Device.Files`](src/Components/Device.Files) | Saves a file to Downloads and lets the user choose one there |
 | [`Core.AppUpdater`](src/Components/Core.AppUpdater) | Checks GitHub releases for a newer APK and downloads it, verified by SHA-256 |
 | [`Device.Security`](src/Components/Device.Security) | Android Keystore wrapping of the database key |
 | [`HandloomFactory.App`](src/Apps/HandloomFactory.App) | The Android app: screens, view models, update alerts |

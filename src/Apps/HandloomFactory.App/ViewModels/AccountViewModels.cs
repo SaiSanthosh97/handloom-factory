@@ -77,45 +77,20 @@ public sealed partial class NewPinViewModel(AccountService accounts, Dialogs dia
 }
 
 /// <summary>First launch on the owner's phone: factory name, owner name, PIN twice, or restore from an export file.</summary>
-public sealed partial class SetupViewModel(AccountService accounts, DataService data, Dialogs dialogs) : ObservableObject
+public sealed partial class SetupViewModel(AccountService accounts, BackupFlow backup, Dialogs dialogs) : ObservableObject
 {
     /// <summary>A worker's own phone: link it to the owner's phone with the QR code (TD-03).</summary>
     [RelayCommand]
     private Task JoinAsWorkerAsync() => Nav.GoAsync("//join");
 
-    /// <summary>New phone, existing factory: import an export file instead of starting empty (D18).</summary>
+    /// <summary>New phone, or reinstalled: restore a backup or an export file instead of starting empty (D18, D24).</summary>
     [RelayCommand]
     private async Task RestoreAsync()
     {
-        var text = await DataFiles.PickAsync();
-        if (text is null)
+        if (await backup.RestoreAsync())
         {
-            return;
+            await StartViewModel.GoToEntryScreenAsync(accounts);
         }
-
-        var preview = data.Preview(text);
-        if (!preview.Ok)
-        {
-            await dialogs.ErrorAsync(preview.Error);
-            return;
-        }
-
-        var p = preview.Value!;
-        var range = p.FirstDay is { } first && p.LastDay is { } last ? Show.Format(AppResources.Settings_ImportRange, Show.DayWithYear(first), Show.DayWithYear(last)) : "";
-        var summary = Show.Format(AppResources.Settings_ImportSummary, p.FactoryName, p.ExportedAt.ToLocalTime().ToString("d MMM yyyy HH:mm", System.Globalization.CultureInfo.CurrentCulture), p.Workers, p.Entries, p.Payments, range);
-        if (!await dialogs.ConfirmAsync(AppResources.Settings_ImportTitle, summary, AppResources.Settings_ImportReplace))
-        {
-            return;
-        }
-
-        var imported = await data.ImportAsync(p.Data);
-        if (!imported.Ok)
-        {
-            await dialogs.ErrorAsync(imported.Error);
-            return;
-        }
-
-        await StartViewModel.GoToEntryScreenAsync(accounts);
     }
 
     [ObservableProperty]
@@ -320,7 +295,7 @@ public sealed record LoomItem(Core.Factory.Loom Loom)
 }
 
 /// <summary>Settings: factory, looms, version and updates, change PIN, log out.</summary>
-public sealed partial class SettingsViewModel(AppHost host, AccountService accounts, UpdateService updates, Dialogs dialogs, WorkflowContext context, DataService data, LoomService looms) : ObservableObject
+public sealed partial class SettingsViewModel(AppHost host, AccountService accounts, UpdateService updates, Dialogs dialogs, WorkflowContext context, DataService data, LoomService looms, BackupFlow backup) : ObservableObject
 {
     /// <summary>Owner: the factory's looms (D22).</summary>
     public System.Collections.ObjectModel.ObservableCollection<LoomItem> Looms { get; } = [];
@@ -476,9 +451,24 @@ public sealed partial class SettingsViewModel(AppHost host, AccountService accou
         }
     }
 
-    /// <summary>Import (D18): pick a file, show what's in it, confirm, save a safety copy, replace everything, log in again.</summary>
     [RelayCommand]
-    private async Task ImportAsync()
+    private Task BackUpAsync() => WhileBusyAsync(() => backup.BackUpAsync(share: false));
+
+    [RelayCommand]
+    private Task ShareBackupAsync() => WhileBusyAsync(() => backup.BackUpAsync(share: true));
+
+    /// <summary>Restore a backup or import an export file (D18, D24): replaces everything, then log in again.</summary>
+    [RelayCommand]
+    private Task ImportAsync() => WhileBusyAsync(async () =>
+    {
+        if (await backup.RestoreAsync())
+        {
+            Dialogs.Toast(AppResources.Settings_Imported);
+            await StartViewModel.GoToEntryScreenAsync(accounts);
+        }
+    });
+
+    private async Task WhileBusyAsync(Func<Task> action)
     {
         if (IsBusy)
         {
@@ -488,42 +478,7 @@ public sealed partial class SettingsViewModel(AppHost host, AccountService accou
         IsBusy = true;
         try
         {
-            var text = await DataFiles.PickAsync();
-            if (text is null)
-            {
-                return;
-            }
-
-            var preview = data.Preview(text);
-            if (!preview.Ok)
-            {
-                await dialogs.ErrorAsync(preview.Error);
-                return;
-            }
-
-            var p = preview.Value!;
-            var range = p.FirstDay is { } first && p.LastDay is { } last ? Show.Format(AppResources.Settings_ImportRange, Show.DayWithYear(first), Show.DayWithYear(last)) : "";
-            var summary = Show.Format(AppResources.Settings_ImportSummary, p.FactoryName, p.ExportedAt.ToLocalTime().ToString("d MMM yyyy HH:mm", System.Globalization.CultureInfo.CurrentCulture), p.Workers, p.Entries, p.Payments, range);
-            if (!await dialogs.ConfirmAsync(AppResources.Settings_ImportTitle, summary, AppResources.Settings_ImportReplace))
-            {
-                return;
-            }
-
-            var current = await data.ExportAsync(AppVersion, audit: false);
-            if (current.Ok)
-            {
-                await DataFiles.SaveSafetyCopyAsync(current.Value!);
-            }
-
-            var imported = await data.ImportAsync(p.Data);
-            if (!imported.Ok)
-            {
-                await dialogs.ErrorAsync(imported.Error);
-                return;
-            }
-
-            Dialogs.Toast(AppResources.Settings_Imported);
-            await StartViewModel.GoToEntryScreenAsync(accounts);
+            await action();
         }
         finally
         {

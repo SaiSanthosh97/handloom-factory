@@ -2,7 +2,7 @@
 
 > **Living document.** Every change to these requirements is recorded in [docs/CHANGES.md](docs/CHANGES.md) and every decision has an ID (D-xx) in [§ Decisions](#decisions).
 > Technical design: [docs/technical/README.md](docs/technical/README.md).
-> Last updated: 2026-12-06 (C-011: looms with a rate per loom, Refresh button and screens that update by themselves).
+> Last updated: 2026-12-28 (C-012: password-protected backup, notifications by the app itself, live QR scanning).
 
 ## Objective
 
@@ -643,3 +643,5 @@ Important:
 | D21 | The owner can **edit the factory name and their own name** (Settings), and any phone can **start over** (Settings → "Start over on this phone": erase everything after a warning and the PIN, back to the first screen with "I'm a worker"). | Owner set up a test factory with a random name and could not change it or get to "I'm a worker" (C-010). |
 | D22 | **Looms** (0.7.0). The owner keeps a list of looms in Settings (any number; rename; "stop using" keeps history; one must stay in use). Each worker has a **rate per saree per loom**, with history; the owner sets it on the worker's page (also how a worker starts on another loom). The day's count is entered **per loom** (owner's day screen and worker's phone); one entry per worker, loom and day. Pay = Σ count × that loom's rate. Everything from before 0.7.0 becomes "Loom 1" and keeps its record id, so data, exports and phones on 0.6.0 still match. | Owner: "We have classified two or more looms rate … add any number of looms … worker also need to enter count based on loom". Q&A: "each worker, rate per loom" chosen over "one rate per loom for everyone", because rates were per worker before (D6). |
 | D23 | **Screens update by themselves** when sync brings new data (owner dashboard, day entry unless numbers are being typed, reports; worker home), and there is a **Refresh** button (and pull-down) that syncs at once. The owner's dashboard shows when it last checked. The 1-minute check while the app is open stays (ntfy.sh limits how often a phone may ask). | Owner: "Give refresh button … we need to logout and login again to see updates". Cause: the owner's screens reloaded only when opened, not after a sync. |
+| D24 | **Password-protected backup** (0.8.0), next to the readable export (D18). It adds the owner phone's signing key and the workers' links, so workers don't have to link again. PINs stay out; a forgotten password can't be recovered. | Same as the owner's other apps; a reinstall should not lose anything. |
+| D25 | **The app shows its own notifications** (0.8.0) after a background sync. The ntfy option (0.5.0) stays for immediate notices. | No second app needed; names and counts don't leave the phones unencrypted. |

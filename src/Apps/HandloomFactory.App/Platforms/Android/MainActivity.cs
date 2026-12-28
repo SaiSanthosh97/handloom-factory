@@ -12,6 +12,7 @@ public class MainActivity : MauiAppCompatActivity
     protected override void OnActivityResult(int requestCode, Result resultCode, Intent? data)
     {
         Services.DeviceLock.OnActivityResult(requestCode, resultCode);
+        Device.Files.DownloadsPicker.OnResult(requestCode, resultCode, data);
         base.OnActivityResult(requestCode, resultCode, data);
     }
 }

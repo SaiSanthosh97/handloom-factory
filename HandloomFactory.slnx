@@ -11,6 +11,7 @@
     <Project Path="src/Components/Core.Security/Core.Security.csproj" />
     <Project Path="src/Components/Core.Sync/Core.Sync.csproj" />
     <Project Path="src/Components/Core.Workflow/Core.Workflow.csproj" />
+    <Project Path="src/Components/Device.Files/Device.Files.csproj" />
     <Project Path="src/Components/Device.Security/Device.Security.csproj" />
     <Project Path="src/Components/Storage.Sqlite/Storage.Sqlite.csproj" />
   </Folder>

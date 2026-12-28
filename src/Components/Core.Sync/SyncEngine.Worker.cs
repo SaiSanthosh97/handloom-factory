@@ -128,7 +128,7 @@ public sealed partial class SyncEngine
                     break;
 
                 case Kinds.Changes when envelope.BodyAs<ChangesBody>() is { } body:
-                    await ApplyFromOwnerAsync(channel.EmployeeId, body.Records, cancellationToken);
+                    await ApplyFromOwnerAsync(channel.EmployeeId, body.Records, tell: channel.IsLinked, isSnapshot: body.Full, cancellationToken);
                     if (body is { Full: true, SnapshotId: { } id })
                     {
                         var seen = snapshots.TryGetValue(id, out var s) ? s : (body, new HashSet<string>(), new HashSet<string>(), 0);
@@ -175,9 +175,10 @@ public sealed partial class SyncEngine
     /// Records from the owner's phone (signed by it, so trusted), limited to this worker's own data. The owner's value
     /// for a day always wins (D10); the worker's own newer edit wins over an older copy from the owner.
     /// </summary>
-    private async Task ApplyFromOwnerAsync(string self, List<SyncRecord> records, CancellationToken cancellationToken)
+    private async Task ApplyFromOwnerAsync(string self, List<SyncRecord> records, bool tell, bool isSnapshot, CancellationToken cancellationToken)
     {
         var changes = new ChangeSet();
+        var changedDays = new HashSet<DateOnly>();
         foreach (var record in records)
         {
             switch (record.Type)
@@ -199,6 +200,10 @@ public sealed partial class SyncEngine
                     if (e.EnteredBy == EnteredBy.Admin || local is null || e.UpdatedAt >= local.UpdatedAt)
                     {
                         changes.Entries.Add(e);
+                        if (e.EnteredBy == EnteredBy.Admin && local?.SareeCount != e.SareeCount)
+                        {
+                            changedDays.Add(e.Date);
+                        }
                     }
 
                     break;
@@ -217,7 +222,25 @@ public sealed partial class SyncEngine
             }
         }
 
+        var known = tell ? (await data.GetPaymentsAsync(self, cancellationToken)).Select(p => p.Id).ToHashSet() : [];
         await data.CommitAsync(changes, cancellationToken);
+        if (!tell)
+        {
+            return; // the first data after linking is no news
+        }
+
+        // Told only now that it is stored; a snapshot (after being away long) repeats old weeks and days too.
+        var today = await TodayAsync(cancellationToken);
+        foreach (var payment in changes.Payments.Where(p => !known.Contains(p.Id) && (!isSnapshot || p.PaidDate >= today.AddDays(-7))))
+        {
+            Tell(new SyncNews(SyncNewsKind.Paid, $"paid/{payment.Id}", "", 0, payment.Total, new DateRange(payment.WeekStart, payment.WeekEnd)));
+        }
+
+        foreach (var day in changedDays.Where(d => !isSnapshot && d >= today.AddDays(-7)))
+        {
+            var total = (await data.GetEntriesAsync(new DateRange(day, day), self, cancellationToken)).Sum(e => e.SareeCount);
+            Tell(new SyncNews(SyncNewsKind.SetByOwner, $"set/{day:yyyyMMdd}", "", total, Money.Zero, new DateRange(day, day)));
+        }
     }
 
     /// <summary>

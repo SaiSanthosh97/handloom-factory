@@ -60,25 +60,66 @@ public sealed partial class SyncEngine
         }
     }
 
+    private const string WeeklySent = "notify.weeklySent";
+
+    private static string WeekKey(DateRange week) => week.Start.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+
     /// <summary>
     /// Owner's phone, Saturday from 18:00 (factory time), once per week: "Weekly payments ready" with the total still to
-    /// pay for the week. Runs from the background job.
+    /// pay for the week, through the ntfy app if that is on. Runs from the background job.
     /// </summary>
     public async Task<bool> SendWeeklyNoticeIfDueAsync(CancellationToken cancellationToken = default)
     {
-        if (await store.GetRoleAsync(cancellationToken) != PhoneRole.Owner || await NotifyTopicAsync(cancellationToken) is not { } topic
-            || await data.GetFactoryAsync(cancellationToken) is not { } factory)
+        if (await NotifyTopicAsync(cancellationToken) is not { } topic || await WeeklyDueAsync(cancellationToken) is not { } due)
         {
             return false;
+        }
+
+        try
+        {
+            await relays.For(DefaultRelay).NotifyAsync(topic, due.Name, WeeklyText(due.Amount, due.Count), cancellationToken);
+            await store.SetSettingAsync(WeeklySent, WeekKey(due.Days), cancellationToken);
+            return true;
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
+        {
+            return false; // tried again on the next run
+        }
+    }
+
+    /// <summary>The same notice for the app's own notification, when the ntfy app isn't used. Given once per week; needs no internet.</summary>
+    public async Task<SyncNews?> TakeWeeklyNewsIfDueAsync(CancellationToken cancellationToken = default)
+    {
+        if (await NotifyTopicAsync(cancellationToken) is not null || await WeeklyDueAsync(cancellationToken) is not { } due)
+        {
+            return null;
+        }
+
+        await store.SetSettingAsync(WeeklySent, WeekKey(due.Days), cancellationToken);
+        return due;
+    }
+
+    private void Tell(SyncNews news)
+    {
+        _news.RemoveAll(n => n.Key == news.Key);
+        _news.Add(news);
+    }
+
+    private async Task<SyncNews?> WeeklyDueAsync(CancellationToken cancellationToken)
+    {
+        if (await store.GetRoleAsync(cancellationToken) != PhoneRole.Owner
+            || await data.GetFactoryAsync(cancellationToken) is not { } factory)
+        {
+            return null;
         }
 
         var now = new FactoryTime(clock, FactoryTime.FindZone(factory.TimeZoneId)).Now;
         var today = DateOnly.FromDateTime(now.DateTime);
         var week = Periods.PayWeek(today);
         if (today != week.End || now.Hour < WeeklyNoticeHour
-            || await store.GetSettingAsync("notify.weeklySent", cancellationToken) == week.Start.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture))
+            || await store.GetSettingAsync(WeeklySent, cancellationToken) == WeekKey(week))
         {
-            return false;
+            return null;
         }
 
         var entries = await data.GetEntriesAsync(new DateRange(DateOnly.MinValue, week.End), null, cancellationToken);
@@ -96,21 +137,7 @@ public sealed partial class SyncEngine
             }
         }
 
-        if (workers == 0)
-        {
-            return false;
-        }
-
-        try
-        {
-            await relays.For(DefaultRelay).NotifyAsync(topic, factory.Name, WeeklyText(total, workers), cancellationToken);
-            await store.SetSettingAsync("notify.weeklySent", week.Start.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture), cancellationToken);
-            return true;
-        }
-        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
-        {
-            return false; // tried again on the next run
-        }
+        return workers == 0 ? null : new SyncNews(SyncNewsKind.WeeklyReady, "weekly", factory.Name, workers, total, week);
     }
 
     /// <summary>

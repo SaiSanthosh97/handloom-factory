@@ -240,6 +240,7 @@ public sealed partial class SyncEngine
         var worker = (await data.GetEmployeesAsync(cancellationToken)).FirstOrDefault(e => e.Id == workerId);
         var looms = (await data.GetLoomsAsync(cancellationToken)).ToDictionary(l => l.Id);
         var changes = new ChangeSet();
+        var changedDays = new HashSet<DateOnly>();
         foreach (var record in records.Where(r => r.Type == RecordTypes.Entry))
         {
             if (Read<ProductionEntry>(record) is not { } entry
@@ -267,14 +268,34 @@ public sealed partial class SyncEngine
             var accepted = entry with { Id = id };
             changes.Entries.RemoveAll(e => e.Id == id);
             changes.Entries.Add(accepted);
+            if (existing?.SareeCount != accepted.SareeCount)
+            {
+                changedDays.Add(accepted.Date);
+            }
+
             changes.Audit.Add(new AuditEntry(Ids.New(), clock.UtcNow, workerId, AuditActions.EntrySaved, "Entry", accepted.Id,
                 existing is null ? null : $"{worker?.FullName} {existing.Date:yyyy-MM-dd} {loom.Name}: {existing.SareeCount}",
                 $"{worker?.FullName} {entry.Date:yyyy-MM-dd} {loom.Name}: {entry.SareeCount} (from worker's phone)"));
         }
 
-        if (changes.Entries.Count > 0)
+        if (changes.Entries.Count == 0)
         {
-            await data.CommitAsync(changes, cancellationToken);
+            return;
+        }
+
+        await data.CommitAsync(changes, cancellationToken);
+
+        // Told only now that it is stored. Not for old days that arrive again, and not when the ntfy app already does it.
+        if (worker is null || await NotifyTopicAsync(cancellationToken) is not null)
+        {
+            return;
+        }
+
+        var yesterday = new FactoryTime(clock, zone).Today.AddDays(-1);
+        foreach (var day in changedDays.Where(d => d >= yesterday))
+        {
+            var total = (await data.GetEntriesAsync(new DateRange(day, day), workerId, cancellationToken)).Sum(e => e.SareeCount);
+            Tell(new SyncNews(SyncNewsKind.Submitted, $"submitted/{workerId}/{day:yyyyMMdd}", worker.FullName, total, Money.Zero, new DateRange(day, day)));
         }
     }
 

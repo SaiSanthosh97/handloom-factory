@@ -10,6 +10,9 @@ namespace HandloomFactory.Core.Sync;
 /// <summary>What one sync run did (shown as "last synced" and used by tests).</summary>
 public sealed record SyncReport(int Received, int Sent, bool Unlinked, string? Error)
 {
+    /// <summary>What to tell the person holding this phone, if the app isn't open.</summary>
+    public IReadOnlyList<SyncNews> News { get; init; } = [];
+
     public static readonly SyncReport Nothing = new(0, 0, false, null);
 
     public SyncReport Add(SyncReport other) =>
@@ -35,6 +38,7 @@ public sealed partial class SyncEngine(IFactoryStore data, ISyncStore store, IRe
     private static readonly TimeSpan CheckInEvery = TimeSpan.FromHours(6);
     private static readonly TimeSpan StateRequestEvery = TimeSpan.FromHours(1);
     private readonly SemaphoreSlim _gate = new(1, 1);
+    private readonly List<SyncNews> _news = [];
 
     public string AppVersion { get; } = appVersion;
 
@@ -55,6 +59,8 @@ public sealed partial class SyncEngine(IFactoryStore data, ISyncStore store, IRe
                 }
             }
 
+            report = report with { News = report.Unlinked ? [] : [.. _news] };
+            _news.Clear();
             return report;
         }
         finally

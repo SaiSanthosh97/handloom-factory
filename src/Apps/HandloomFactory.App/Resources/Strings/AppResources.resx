@@ -186,7 +186,7 @@ This REPLACES everything on this phone. A copy of the current data is saved firs
   <data name="Settings_ImportReplace" xml:space="preserve"><value>Replace</value></data>
   <data name="Settings_Imported" xml:space="preserve"><value>Data imported. Please log in.</value></data>
   <data name="NewPin_Title" xml:space="preserve"><value>Choose your PIN</value></data>
-  <data name="NewPin_Intro" xml:space="preserve"><value>Data was imported for {0}. PINs are never in export files, so please choose a PIN for this phone.</value></data>
+  <data name="NewPin_Intro" xml:space="preserve"><value>Data was imported for {0}. PINs are never in these files, so please choose a PIN for this phone.</value></data>
   <data name="Error_ImportInvalid" xml:space="preserve"><value>This file can't be imported. It is not a Handloom Factory data file, or it is damaged.</value></data>
   <data name="Error_ImportTooNew" xml:space="preserve"><value>This file was made by a newer version of the app. Please update the app first.</value></data>
   <data name="Error_AlreadyPaid" xml:space="preserve"><value>This week is already marked paid.</value></data>
@@ -194,15 +194,15 @@ This REPLACES everything on this phone. A copy of the current data is saved firs
   <data name="Error_NothingToPay" xml:space="preserve"><value>There is nothing to pay for this week.</value></data>
   <data name="Error_PaidDateInvalid" xml:space="preserve"><value>The paid date must be in this week (from Sunday) and not in the future.</value></data>
   <data name="Error_PinAlreadySet" xml:space="preserve"><value>A PIN is already set.</value></data>
-  <data name="Setup_Restore" xml:space="preserve"><value>Restore from a data file</value></data>
-  <data name="Setup_RestoreHint" xml:space="preserve"><value>Already using Handloom Factory on another phone? Restore its exported data file instead.</value></data>
+  <data name="Setup_Restore" xml:space="preserve"><value>Restore a backup or data file</value></data>
+  <data name="Setup_RestoreHint" xml:space="preserve"><value>Used Handloom Factory before, on this or another phone? Restore its backup or exported data file instead.</value></data>
   <data name="Sync_Unlinked" xml:space="preserve"><value>This phone was unlinked by the owner.</value></data>
   <data name="Sync_Pending" xml:space="preserve"><value>{0} change(s) not sent yet: they go when there is internet.</value></data>
   <data name="Sync_AllSent" xml:space="preserve"><value>Everything is sent to the owner ✓</value></data>
   <data name="Sync_Offline" xml:space="preserve"><value>No internet. Your sarees are saved on the phone and will be sent later.</value></data>
   <data name="Link_Title" xml:space="preserve"><value>Link phone</value></data>
   <data name="Link_TitleFor" xml:space="preserve"><value>Link {0}'s phone</value></data>
-  <data name="Link_Steps" xml:space="preserve"><value>On the worker's phone: install Handloom Factory, tap "I'm a worker", then "Scan QR code" and photograph this code.</value></data>
+  <data name="Link_Steps" xml:space="preserve"><value>On the worker's phone: install Handloom Factory, tap "I'm a worker", then "Scan QR code" and point the camera at this code.</value></data>
   <data name="Link_Waiting" xml:space="preserve"><value>Waiting for {0}'s phone…</value></data>
   <data name="Link_Done" xml:space="preserve"><value>{0}'s phone is linked ✓</value></data>
   <data name="Link_Expired" xml:space="preserve"><value>This code has expired. Go back and tap "Link phone" again.</value></data>
@@ -215,7 +215,6 @@ This REPLACES everything on this phone. A copy of the current data is saved firs
   <data name="Join_Scan" xml:space="preserve"><value>Scan QR code</value></data>
   <data name="Join_Paste" xml:space="preserve"><value>Paste code</value></data>
   <data name="Join_PastePrompt" xml:space="preserve"><value>Paste the code the owner sent you (it starts with HF1:).</value></data>
-  <data name="Join_NoQr" xml:space="preserve"><value>No link QR code was found in the photo. Hold the phone steady, close to the owner's screen, and try again.</value></data>
   <data name="Join_NoCamera" xml:space="preserve"><value>The camera is needed to scan the QR code. You can also paste the code instead.</value></data>
   <data name="Join_Waiting" xml:space="preserve"><value>Waiting for the owner's phone to confirm… Keep both phones connected to the internet.</value></data>
   <data name="WorkerHome_Question" xml:space="preserve"><value>How many sarees did you make today?</value></data>
@@ -269,8 +268,8 @@ This REPLACES everything on this phone. A copy of the current data is saved firs
   <data name="Audit_DataExported" xml:space="preserve"><value>Data exported</value></data>
   <data name="Audit_DataImported" xml:space="preserve"><value>Data imported</value></data>
   <data name="Audit_PhoneLinked" xml:space="preserve"><value>Worker's phone linked</value></data>
-  <data name="Notify_Title" xml:space="preserve"><value>Notifications</value></data>
-  <data name="Notify_Explain" xml:space="preserve"><value>Get a message on this phone when a worker submits sarees, and on Saturday evening when wages are ready. Uses the free ntfy app (install it from the Play Store).</value></data>
+  <data name="Notify_Title" xml:space="preserve"><value>Faster notifications with ntfy</value></data>
+  <data name="Notify_Explain" xml:space="preserve"><value>This app already tells you when a worker submits sarees and when the weekly wages are ready, usually within about 15 minutes. Turn this on to get it at once through the free ntfy app instead (install it from the Play Store).</value></data>
   <data name="Notify_Warning" xml:space="preserve"><value>Notification texts (worker names and saree counts) are sent as plain text through ntfy.sh, not encrypted. Your other data stays encrypted. Turn on?</value></data>
   <data name="Notify_TurnOn" xml:space="preserve"><value>Turn on</value></data>
   <data name="Notify_Open" xml:space="preserve"><value>Open in the ntfy app</value></data>
@@ -340,4 +339,35 @@ Or, to erase this phone and start over: Android Settings → Apps → Handloom F
   <data name="Error_NoLoomRate" xml:space="preserve"><value>Please type a rate for at least one loom.</value></data>
   <data name="Audit_LoomAdded" xml:space="preserve"><value>Loom added</value></data>
   <data name="Audit_LoomUpdated" xml:space="preserve"><value>Loom changed</value></data>
+  <data name="Qr_Point" xml:space="preserve"><value>Point the camera at the QR code</value></data>
+  <data name="Qr_Wrong" xml:space="preserve"><value>That isn’t a link code. On the owner’s phone: open your name and tap “Link phone”.</value></data>
+  <data name="Qr_Unavailable" xml:space="preserve"><value>The camera can’t be used now. Close other camera apps and try again.</value></data>
+  <data name="Password_Hint" xml:space="preserve"><value>Password</value></data>
+  <data name="Password_Again" xml:space="preserve"><value>Same password again</value></data>
+  <data name="Password_Continue" xml:space="preserve"><value>Continue</value></data>
+  <data name="Password_ChooseTitle" xml:space="preserve"><value>Choose a backup password</value></data>
+  <data name="Password_EnterTitle" xml:space="preserve"><value>Backup password</value></data>
+  <data name="Password_ChooseText" xml:space="preserve"><value>You need this password to restore the backup. Write it down somewhere safe: if you forget it, nobody can open the file.</value></data>
+  <data name="Password_EnterText" xml:space="preserve"><value>Enter the password you chose when you made this backup.</value></data>
+  <data name="Password_Show" xml:space="preserve"><value>Show password</value></data>
+  <data name="Password_TooShort" xml:space="preserve"><value>Use at least {0} characters.</value></data>
+  <data name="Password_Different" xml:space="preserve"><value>The two passwords are different.</value></data>
+  <data name="Backup_Title" xml:space="preserve"><value>Backup</value></data>
+  <data name="Backup_Note" xml:space="preserve"><value>Everything in one file, protected with a password. After restoring it on a new phone, or after reinstalling, the workers’ phones stay linked.</value></data>
+  <data name="Backup_Save" xml:space="preserve"><value>Back up to Downloads</value></data>
+  <data name="Backup_Share" xml:space="preserve"><value>Send the backup (Drive, WhatsApp…)</value></data>
+  <data name="Backup_Restore" xml:space="preserve"><value>Restore a backup</value></data>
+  <data name="Backup_Saved" xml:space="preserve"><value>Saved as {0}. To restore it, tap “Restore a backup” and pick this file. If you lose this phone you lose this file too, so copy it somewhere else.</value></data>
+  <data name="Backup_Failed" xml:space="preserve"><value>The backup couldn’t be made. Check that the phone has free space and try again.</value></data>
+  <data name="Restore_Where" xml:space="preserve"><value>Your phone’s files open next, in Downloads. Tap the file whose name starts with “handloom-” and ends with “.hfbackup” (or an exported file ending with “.json”).
+
+Did you send it to Google Drive? Tap ☰ at the top left and choose Drive.</value></data>
+  <data name="Restore_Choose" xml:space="preserve"><value>Choose the file</value></data>
+  <data name="Restore_WrongPassword" xml:space="preserve"><value>This password doesn’t open the backup. Check it and try again.</value></data>
+  <data name="Restore_Done" xml:space="preserve"><value>Restored. Stop using the app on the old phone. Anything you entered yourself after the backup was made must be entered again.</value></data>
+  <data name="News_Channel" xml:space="preserve"><value>Sarees and payments</value></data>
+  <data name="News_Hidden" xml:space="preserve"><value>There is news in Handloom Factory</value></data>
+  <data name="News_SubmittedOn" xml:space="preserve"><value>{0}: {1} sarees on {2}</value></data>
+  <data name="News_Paid" xml:space="preserve"><value>You were paid {0} for {1}</value></data>
+  <data name="News_SetByOwner" xml:space="preserve"><value>{0}: the owner set {1} sarees</value></data>
 </root>

@@ -48,9 +48,13 @@
 
             <VerticalStackLayout Spacing="12" IsVisible="{Binding IsOwner}">
             <Label Text="{x:Static s:AppResources.Settings_Data}" Style="{StaticResource SectionLabel}" />
-            <Button Text="{x:Static s:AppResources.Settings_Export}" Command="{Binding ExportCommand}" IsEnabled="{Binding IsBusy, Converter={StaticResource Not}}" />
+            <Label Text="{x:Static s:AppResources.Backup_Note}" Style="{StaticResource Subtle}" FontSize="14" />
+            <Button Text="{x:Static s:AppResources.Backup_Save}" Command="{Binding BackUpCommand}" IsEnabled="{Binding IsBusy, Converter={StaticResource Not}}" />
+            <Button Text="{x:Static s:AppResources.Backup_Share}" Style="{StaticResource OutlineButton}" Command="{Binding ShareBackupCommand}" IsEnabled="{Binding IsBusy, Converter={StaticResource Not}}" />
+            <Button Text="{x:Static s:AppResources.Setup_Restore}" Style="{StaticResource OutlineButton}" Command="{Binding ImportCommand}" IsEnabled="{Binding IsBusy, Converter={StaticResource Not}}" />
+            <ActivityIndicator IsRunning="{Binding IsBusy}" IsVisible="{Binding IsBusy}" />
+            <Button Text="{x:Static s:AppResources.Settings_Export}" Style="{StaticResource OutlineButton}" Command="{Binding ExportCommand}" IsEnabled="{Binding IsBusy, Converter={StaticResource Not}}" />
             <Label Text="{x:Static s:AppResources.Settings_ExportNote}" Style="{StaticResource Subtle}" FontSize="14" />
-            <Button Text="{x:Static s:AppResources.Settings_Import}" Style="{StaticResource OutlineButton}" Command="{Binding ImportCommand}" IsEnabled="{Binding IsBusy, Converter={StaticResource Not}}" />
             <Button Text="{x:Static s:AppResources.Audit_Title}" Style="{StaticResource OutlineButton}" Command="{Binding OpenHistoryCommand}" />
             </VerticalStackLayout>
 
